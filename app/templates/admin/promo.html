@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Kelola Promo - Panel Admin{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h3 mb-0">Kelola Kode Promo</h1>
+</div>
+
+<ul class="nav nav-pills flex-wrap gap-1 mb-4">
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.dashboard') }}">Ringkasan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.barber_list') }}">Barber</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.layanan_list') }}">Layanan</a></li>
+  <li class="nav-item"><a class="nav-link active bg-dark py-1 px-3" href="{{ url_for('admin.promo_list') }}">Promo</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.ulasan_list') }}">Ulasan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.staf_list') }}">Akun Staf</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.laporan') }}">Laporan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('presensi.halaman_presensi') }}">Presensi</a></li>
+</ul>
+
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">
+        {% if edit_item %}Edit Promo: {{ edit_item.kode }}{% else %}Tambah Kode Promo{% endif %}
+      </div>
+      <div class="card-body">
+        <form
+          method="POST"
+          action="{% if edit_item %}{{ url_for('admin.promo_edit', id_promo=edit_item.id_promo) }}{% else %}{{ url_for('admin.promo_tambah') }}{% endif %}"
+        >
+          <div class="mb-2">
+            <label for="kode" class="form-label small fw-semibold">Kode Promo</label>
+            <input type="text" class="form-control form-control-sm text-uppercase" id="kode" name="kode" value="{{ form_data.get('kode', '') }}" placeholder="Contoh: JUMAT20" required>
+          </div>
+          <div class="mb-2">
+            <label for="deskripsi" class="form-label small fw-semibold">Deskripsi</label>
+            <input type="text" class="form-control form-control-sm" id="deskripsi" name="deskripsi" value="{{ form_data.get('deskripsi', '') }}" placeholder="Diskon 20% khusus Jumat">
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label for="tipe" class="form-label small fw-semibold">Tipe</label>
+              <select class="form-select form-select-sm" id="tipe" name="tipe">
+                <option value="persen" {% if form_data.get('tipe') == 'persen' %}selected{% endif %}>Persen (%)</option>
+                <option value="nominal" {% if form_data.get('tipe') == 'nominal' %}selected{% endif %}>Nominal (Rp)</option>
+              </select>
+            </div>
+            <div class="col-6">
+              <label for="nilai" class="form-label small fw-semibold">Nilai Diskon</label>
+              <input type="number" class="form-control form-control-sm" id="nilai" name="nilai" min="1" value="{{ form_data.get('nilai', '') }}" required>
+            </div>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label for="min_transaksi" class="form-label small fw-semibold">Min. Transaksi</label>
+              <input type="number" class="form-control form-control-sm" id="min_transaksi" name="min_transaksi" min="0" value="{{ form_data.get('min_transaksi', 0) }}">
+            </div>
+            <div class="col-6">
+              <label for="kuota" class="form-label small fw-semibold">Kuota (opsional)</label>
+              <input type="number" class="form-control form-control-sm" id="kuota" name="kuota" min="1" value="{{ form_data.get('kuota', '') }}" placeholder="Tanpa batas">
+            </div>
+          </div>
+          <div class="mb-3">
+            <label for="berlaku_sampai" class="form-label small fw-semibold">Berlaku Sampai (opsional)</label>
+            <input type="date" class="form-control form-control-sm" id="berlaku_sampai" name="berlaku_sampai" value="{{ form_data.get('berlaku_sampai', '') }}">
+          </div>
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="aktif" name="aktif" {% if form_data.get('aktif') %}checked{% endif %}>
+            <label class="form-check-label small" for="aktif">Promo Aktif</label>
+          </div>
+          <div class="d-grid gap-2">
+            <button type="submit" class="btn btn-gold btn-sm">
+              {% if edit_item %}Simpan Perubahan{% else %}Tambah Promo{% endif %}
+            </button>
+            {% if edit_item %}
+              <a href="{{ url_for('admin.promo_list') }}" class="btn btn-outline-secondary btn-sm">Batal Edit</a>
+            {% endif %}
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="card shadow-sm">
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+          <thead class="table-light">
+            <tr>
+              <th>Kode</th>
+              <th>Diskon</th>
+              <th>Min.</th>
+              <th>Kuota</th>
+              <th>Berlaku</th>
+              <th>Status</th>
+              <th class="text-end">Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in promo_items %}
+              <tr>
+                <td>
+                  <div class="fw-bold" style="color: var(--gold);">{{ p.kode }}</div>
+                  <div class="text-muted">{{ p.deskripsi or '-' }}</div>
+                </td>
+                <td>{% if p.tipe == 'persen' %}{{ p.nilai|int }}%{% else %}{{ p.nilai|rupiah }}{% endif %}</td>
+                <td>{{ p.min_transaksi|rupiah }}</td>
+                <td>{{ p.terpakai }} / {{ p.kuota if p.kuota else '∞' }}</td>
+                <td>{{ p.berlaku_sampai.strftime('%d-%m-%Y') if p.berlaku_sampai else 'Selamanya' }}</td>
+                <td>
+                  {% if p.aktif %}
+                    <span class="badge bg-success">Aktif</span>
+                  {% else %}
+                    <span class="badge bg-secondary">Nonaktif</span>
+                  {% endif %}
+                </td>
+                <td class="text-end">
+                  <div class="d-inline-flex gap-1">
+                    <a href="{{ url_for('admin.promo_edit', id_promo=p.id_promo) }}" class="btn btn-outline-gold btn-sm py-0 px-2">Edit</a>
+                    <form method="POST" action="{{ url_for('admin.promo_toggle', id_promo=p.id_promo) }}">
+                      <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2">{% if p.aktif %}Off{% else %}On{% endif %}</button>
+                    </form>
+                    <form method="POST" action="{{ url_for('admin.promo_hapus', id_promo=p.id_promo) }}" data-confirm="Hapus promo {{ p.kode }}?">
+                      <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2">Hapus</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            {% else %}
+              <tr><td colspan="7" class="text-center text-muted py-4">Belum ada promo.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

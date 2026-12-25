@@ -16,10 +16,10 @@
             <label class="form-label fw-semibold">1. Pilih Layanan (boleh lebih dari satu)</label>
             <div class="list-group">
               {% for item in layanan_list %}
-                <label class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                  <div>
+                <label class="list-group-item d-flex justify-content-between align-items-center gap-3">
+                  <div class="d-flex align-items-center gap-2">
                     <input
-                      class="form-check-input me-2 layanan-check"
+                      class="form-check-input mt-0 layanan-check flex-shrink-0"
                       type="checkbox"
                       name="layanan_ids"
                       value="{{ item.id_layanan }}"
@@ -27,10 +27,13 @@
                       data-durasi="{{ item.durasi_menit }}"
                       {% if item.id_layanan in form_data.get('layanan_ids', []) %}checked{% endif %}
                     >
-                    <strong>{{ item.nama_layanan }}</strong>
-                    <span class="text-muted small">({{ item.durasi_menit }} menit)</span>
+                    <img src="{{ layanan_image_url(item) }}" alt="{{ item.nama_layanan }}" class="thumb-layanan flex-shrink-0">
+                    <div>
+                      <strong>{{ item.nama_layanan }}</strong>
+                      <div class="text-muted small">{{ item.durasi_menit }} menit</div>
+                    </div>
                   </div>
-                  <span class="fw-semibold">{{ item.harga|rupiah }}</span>
+                  <span class="fw-semibold flex-shrink-0" style="color: var(--gold);">{{ item.harga|rupiah }}</span>
                 </label>
               {% endfor %}
             </div>
@@ -69,8 +72,8 @@
               >
             </div>
             <div class="col-md-6">
-              <label for="jam_reservasi" class="form-label fw-semibold">4. Jam</label>
-              <select class="form-select" id="jam_reservasi" name="jam_reservasi" required>
+              <label for="jam_reservasi" class="form-label fw-semibold">4. Pilih Jam Tersedia</label>
+              <select class="form-select d-none" id="jam_reservasi" name="jam_reservasi" required>
                 <option value="">-- Pilih Jam --</option>
                 {% for jam in jam_list %}
                   <option
@@ -81,6 +84,8 @@
                   </option>
                 {% endfor %}
               </select>
+              <div id="slotGrid" class="d-flex flex-wrap gap-2"></div>
+              <div id="slotInfo" class="small text-muted mt-1">Pilih kapster dan tanggal untuk melihat jam kosong.</div>
             </div>
           </div>
 
@@ -108,6 +113,20 @@
   const checks = document.querySelectorAll(".layanan-check");
   const estHarga = document.getElementById("estHarga");
   const estDurasi = document.getElementById("estDurasi");
+  const barberSelect = document.getElementById("id_barber");
+  const tanggalInput = document.getElementById("tanggal_reservasi");
+  const jamSelect = document.getElementById("jam_reservasi");
+  const slotGrid = document.getElementById("slotGrid");
+  const slotInfo = document.getElementById("slotInfo");
+  const slotApiUrl = {{ url_for('pelanggan.api_slot_tersedia')|tojson }};
+
+  function getTotalDurasi() {
+    let total = 0;
+    checks.forEach((cb) => {
+      if (cb.checked) total += Number(cb.dataset.durasi || 0);
+    });
+    return total || 30;
+  }
 
   function updateEstimasi() {
     let totalHarga = 0;
@@ -122,7 +141,73 @@
     estDurasi.textContent = totalDurasi + " menit";
   }
 
-  checks.forEach((cb) => cb.addEventListener("change", updateEstimasi));
+  function renderSlotButtons(slots) {
+    slotGrid.innerHTML = "";
+    const selectedVal = jamSelect.value;
+    let foundAvailable = false;
+    let stillValid = false;
+
+    slots.forEach((s) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.jam = s.jam;
+      if (s.tersedia) {
+        foundAvailable = true;
+        const isSel = s.jam === selectedVal;
+        if (isSel) stillValid = true;
+        btn.className = "btn btn-sm " + (isSel ? "btn-gold" : "btn-outline-gold");
+        btn.textContent = s.jam;
+        btn.addEventListener("click", () => {
+          jamSelect.value = s.jam;
+          slotGrid.querySelectorAll("button[data-jam]").forEach((b) => {
+            if (!b.disabled) {
+              b.className = "btn btn-sm " + (b.dataset.jam === s.jam ? "btn-gold" : "btn-outline-gold");
+            }
+          });
+        });
+      } else {
+        btn.className = "btn btn-sm btn-outline-secondary opacity-50";
+        btn.disabled = true;
+        btn.textContent = s.jam;
+        btn.title = s.alasan || "Tidak tersedia";
+      }
+      slotGrid.appendChild(btn);
+    });
+
+    if (!stillValid) jamSelect.value = "";
+    if (!slots.length) {
+      slotInfo.textContent = "Tidak ada slot jam operasional.";
+    } else if (!foundAvailable) {
+      slotInfo.textContent = "Semua slot pada tanggal ini penuh / sudah lewat. Pilih tanggal atau kapster lain.";
+    } else {
+      slotInfo.textContent = "Klik jam berwarna aktif. Slot redup berarti sudah terisi atau lewat.";
+    }
+  }
+
+  async function loadSlots() {
+    const idBarber = barberSelect.value;
+    const tanggal = tanggalInput.value;
+    const durasi = getTotalDurasi();
+    if (!idBarber || !tanggal) {
+      slotGrid.innerHTML = "";
+      slotInfo.textContent = "Pilih kapster dan tanggal untuk melihat jam kosong.";
+      return;
+    }
+    slotInfo.textContent = "Memuat jadwal tersedia...";
+    try {
+      const params = new URLSearchParams({ id_barber: idBarber, tanggal, durasi });
+      const res = await fetch(`${slotApiUrl}?${params.toString()}`);
+      const data = await res.json();
+      renderSlotButtons(data.slots || []);
+    } catch {
+      slotInfo.textContent = "Gagal memuat slot jam. Coba muat ulang halaman.";
+    }
+  }
+
+  checks.forEach((cb) => cb.addEventListener("change", () => { updateEstimasi(); loadSlots(); }));
+  barberSelect.addEventListener("change", loadSlots);
+  tanggalInput.addEventListener("change", loadSlots);
   updateEstimasi();
+  loadSlots();
 </script>
 {% endblock %}

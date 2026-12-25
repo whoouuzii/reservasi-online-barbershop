@@ -1,76 +1,119 @@
 <!doctype html>
-<html lang="id">
+<html lang="id" data-bs-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Reservasi Online Barbershop{% endblock %}</title>
+  <title>{% block title %}BARBER & CO — Luxury Barbershop & Reservasi Online{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/theme.css') }}?v=2" rel="stylesheet">
+  {% block head_extra %}{% endblock %}
 </head>
-<body class="bg-light d-flex flex-column min-vh-100">
-  <nav class="navbar navbar-expand-lg navbar-dark bg-dark d-print-none">
+<body class="d-flex flex-column min-vh-100">
+  {% set is_home = (request.endpoint == 'index' and not error_title) %}
+
+  <nav id="mainNavbar" class="navbar navbar-expand-lg navbar-dark fixed-top luxury-navbar d-print-none">
     <div class="container">
-      <a class="navbar-brand fw-semibold" href="{{ url_for('index') }}">Barbershop</a>
-      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav">
+      <a class="navbar-brand text-decoration-none" href="{{ url_for('index') }}#beranda">
+        <span class="brand-wordmark">BARBER &amp; CO</span>
+        <span class="brand-sub">LUXURY GROOMING</span>
+      </a>
+      <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav" aria-label="Menu">
         <span class="navbar-toggler-icon"></span>
       </button>
+
       <div class="collapse navbar-collapse" id="mainNav">
-        <ul class="navbar-nav me-auto mb-2 mb-lg-0">
+        <ul class="navbar-nav mx-auto mb-2 mb-lg-0 gap-lg-1">
           <li class="nav-item">
-            <a class="nav-link" href="{{ url_for('pelanggan.katalog') }}">Katalog</a>
+            <a class="nav-link scroll-spy-link {% if is_home %}active{% endif %}" href="{{ url_for('index') }}#beranda" data-section="beranda">Beranda</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link scroll-spy-link" href="{{ url_for('index') }}#layanan" data-section="layanan">Layanan</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link scroll-spy-link" href="{{ url_for('index') }}#kapster" data-section="kapster">Kapster</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link scroll-spy-link" href="{{ url_for('index') }}#studio" data-section="studio">Studio</a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link scroll-spy-link" href="{{ url_for('index') }}#lokasi" data-section="lokasi">Lokasi</a>
           </li>
           {% if session.get('user_role') == 'pelanggan' %}
             <li class="nav-item">
-              <a class="nav-link" href="{{ url_for('pelanggan.buat_reservasi') }}">Buat Reservasi</a>
-            </li>
-            <li class="nav-item">
-              <a class="nav-link" href="{{ url_for('pelanggan.riwayat') }}">Riwayat</a>
+              <a class="nav-link {% if request.endpoint == 'pelanggan.riwayat' %}active{% endif %}" href="{{ url_for('pelanggan.riwayat') }}">Riwayat</a>
             </li>
           {% elif session.get('user_role') == 'kasir' %}
             <li class="nav-item">
-              <a class="nav-link" href="{{ url_for('kasir.dashboard') }}">Panel Kasir</a>
+              <a class="nav-link {% if request.endpoint == 'kasir.dashboard' %}active{% endif %}" href="{{ url_for('kasir.dashboard') }}">Panel Kasir</a>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link {% if request.endpoint == 'presensi.halaman_presensi' %}active{% endif %}" href="{{ url_for('presensi.halaman_presensi') }}">Presensi</a>
             </li>
           {% elif session.get('user_role') == 'admin' %}
             <li class="nav-item">
-              <a class="nav-link" href="{{ url_for('kasir.dashboard') }}">Panel Kasir</a>
+              <a class="nav-link {% if request.endpoint == 'kasir.dashboard' %}active{% endif %}" href="{{ url_for('kasir.dashboard') }}">Kasir</a>
             </li>
             <li class="nav-item">
-              <a class="nav-link" href="{{ url_for('admin.dashboard') }}">Panel Admin</a>
+              <a class="nav-link {% if request.endpoint and request.endpoint.startswith('admin.') %}active{% endif %}" href="{{ url_for('admin.dashboard') }}">Admin</a>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link {% if request.endpoint == 'presensi.halaman_presensi' %}active{% endif %}" href="{{ url_for('presensi.halaman_presensi') }}">Presensi</a>
             </li>
           {% endif %}
         </ul>
 
-        <ul class="navbar-nav ms-auto align-items-lg-center gap-2 mt-2 mt-lg-0">
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-2 mt-lg-0">
           {% if session.get('user_id') %}
-            <li class="nav-item">
-              <span class="navbar-text text-light me-2">
-                {{ session.get('user_nama') }}
-                <span class="badge bg-secondary ms-1">{{ session.get('user_role')|title }}</span>
-              </span>
-            </li>
-            <li class="nav-item">
-              <form action="{{ url_for('auth.logout') }}" method="POST" class="d-inline">
-                <button type="submit" class="btn btn-outline-light btn-sm">Logout</button>
-              </form>
-            </li>
+            <span class="small text-muted d-none d-xl-inline me-1">
+              {{ session.get('user_nama') }}
+            </span>
+            {% if session.get('user_role') == 'pelanggan' %}
+              <a href="{{ url_for('pelanggan.buat_reservasi') }}" class="btn btn-gold btn-sm px-3">
+                Reservasi
+              </a>
+            {% endif %}
+            <form action="{{ url_for('auth.logout') }}" method="POST" class="d-inline">
+              <button type="submit" class="btn btn-outline-secondary btn-sm">Logout</button>
+            </form>
           {% else %}
-            <li class="nav-item">
-              <a class="btn btn-outline-light btn-sm" href="{{ url_for('auth.login') }}">Login</a>
-            </li>
-            <li class="nav-item">
-              <a class="btn btn-warning btn-sm" href="{{ url_for('auth.register') }}">Daftar</a>
-            </li>
+            <a class="btn btn-outline-gold btn-sm px-3" href="{{ url_for('auth.login') }}">Login</a>
+            <a class="btn btn-gold btn-sm px-3" href="{{ url_for('auth.register') }}">
+              Book Now
+            </a>
           {% endif %}
-        </ul>
+        </div>
       </div>
     </div>
   </nav>
 
-  <main class="container py-4 flex-grow-1">
+  {% block full_bleed %}{% endblock %}
+
+  {% if not is_home %}
+    <main class="container flex-grow-1" style="padding-top: 6.2rem; padding-bottom: 3rem;">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <div class="d-print-none mb-3">
+            {% for category, message in messages %}
+              <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+                {{ message }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Tutup"></button>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endwith %}
+
+      {% block content %}{% endblock %}
+    </main>
+  {% else %}
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
-        <div class="d-print-none">
+        <div class="position-fixed top-0 end-0 p-3 d-print-none" style="z-index: 1090; margin-top: 4.5rem; max-width: 420px;">
           {% for category, message in messages %}
-            <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+            <div class="alert alert-{{ category }} alert-dismissible fade show shadow" role="alert">
               {{ message }}
               <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Tutup"></button>
             </div>
@@ -78,16 +121,19 @@
         </div>
       {% endif %}
     {% endwith %}
+  {% endif %}
 
-    {% block content %}{% endblock %}
-  </main>
-
-  <footer class="bg-white border-top py-3 text-center text-muted small d-print-none">
-    Reservasi Online Barbershop
+  <div class="barber-accent-line d-print-none mt-auto"></div>
+  <footer class="luxury-footer py-4 text-center small d-print-none">
+    <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div class="brand-wordmark fs-6">BARBER &amp; CO</div>
+      <div>Luxury Grooming &amp; Reservasi Online Barbershop</div>
+    </div>
   </footer>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script>
+    // Konfirmasi form
     document.querySelectorAll("form[data-confirm]").forEach((form) => {
       form.addEventListener("submit", (e) => {
         if (!window.confirm(form.dataset.confirm)) {
@@ -95,6 +141,79 @@
         }
       });
     });
+
+    // Navbar transition saat scroll
+    const navbarEl = document.getElementById("mainNavbar");
+    const syncNavbarBg = () => {
+      if (!navbarEl) return;
+      navbarEl.classList.toggle("scrolled", window.scrollY > 40);
+    };
+    window.addEventListener("scroll", syncNavbarBg, { passive: true });
+    syncNavbarBg();
+
+    // Smooth Scroll-Spy & Reveal Animation (hanya aktif jika section landing page ada)
+    const sectionIds = ["beranda", "layanan", "kapster", "studio", "ulasan", "lokasi"];
+    const sections = sectionIds
+      .map((id) => document.getElementById(id))
+      .filter((el) => Boolean(el));
+    const spyLinks = document.querySelectorAll(".scroll-spy-link");
+
+    if (sections.length > 0 && spyLinks.length > 0) {
+      const setActiveLink = (activeId) => {
+        const targetId = activeId === "ulasan" ? "studio" : activeId;
+        spyLinks.forEach((link) => {
+          link.classList.toggle("active", link.dataset.section === targetId);
+        });
+      };
+
+      const spyObserver = new IntersectionObserver(
+        (entries) => {
+          const visible = entries
+            .filter((e) => e.isIntersecting)
+            .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+          if (visible.length > 0) {
+            setActiveLink(visible[0].target.id);
+          }
+        },
+        { rootMargin: "-25% 0px -55% 0px", threshold: [0.1, 0.35, 0.65] }
+      );
+      sections.forEach((sec) => spyObserver.observe(sec));
+
+      // Klik link section pada halaman yang sama -> scroll super halus & tutup collapse mobile
+      spyLinks.forEach((link) => {
+        link.addEventListener("click", (e) => {
+          const id = link.dataset.section;
+          const target = document.getElementById(id);
+          if (target) {
+            e.preventDefault();
+            target.scrollIntoView({ behavior: "smooth", block: "start" });
+            history.replaceState(null, "", "#" + id);
+            setActiveLink(id);
+            const navCollapse = document.getElementById("mainNav");
+            if (navCollapse && navCollapse.classList.contains("show")) {
+              bootstrap.Collapse.getOrCreateInstance(navCollapse).hide();
+            }
+          }
+        });
+      });
+    }
+
+    // Reveal animations saat scroll
+    const reveals = document.querySelectorAll(".reveal");
+    if (reveals.length > 0) {
+      const revealObserver = new IntersectionObserver(
+        (entries, obs) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              entry.target.classList.add("is-visible");
+              obs.unobserve(entry.target);
+            }
+          });
+        },
+        { threshold: 0.12, rootMargin: "0px 0px -40px 0px" }
+      );
+      reveals.forEach((el) => revealObserver.observe(el));
+    }
   </script>
   {% block scripts %}{% endblock %}
 </body>

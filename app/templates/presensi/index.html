@@ -1,0 +1,605 @@
+{% extends "base.html" %}
+{% block title %}Presensi Staf - BARBER & CO{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+  <div>
+    <div class="section-eyebrow">Kehadiran Real-Time</div>
+    <h1 class="h3 mb-1 fw-bold text-white">Presensi Staf (Kamera &amp; GPS)</h1>
+    <p class="text-muted mb-0">
+      Wajib mengambil foto langsung dari kamera dan berada dalam radius maksimal
+      <strong style="color: var(--gold);">{{ radius_meter }} meter</strong> dari barbershop.
+    </p>
+  </div>
+  <span class="badge badge-gold-accent px-3 py-2">
+    {{ today.strftime('%d-%m-%Y') }}
+  </span>
+</div>
+
+<div class="row g-4 mb-5">
+  <!-- Panel Kamera + GPS Presensi -->
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span class="fw-semibold">Ambil Presensi Hari Ini</span>
+        <div class="d-flex gap-2">
+          {% if masuk_hari_ini %}
+            <span class="badge bg-success">Masuk: {{ masuk_hari_ini.waktu.strftime('%H:%M') }}</span>
+          {% else %}
+            <span class="badge badge-red-accent">Belum Masuk</span>
+          {% endif %}
+          {% if pulang_hari_ini %}
+            <span class="badge bg-success">Pulang: {{ pulang_hari_ini.waktu.strftime('%H:%M') }}</span>
+          {% endif %}
+        </div>
+      </div>
+      <div class="card-body p-4">
+        {% if masuk_hari_ini and pulang_hari_ini %}
+          <div class="alert alert-success mb-0">
+            <strong>Presensi hari ini lengkap!</strong>
+            Masuk pukul <strong>{{ masuk_hari_ini.waktu.strftime('%H:%M:%S') }}</strong> ({{ masuk_hari_ini.jarak_meter|round(0)|int }} m)
+            dan Pulang pukul <strong>{{ pulang_hari_ini.waktu.strftime('%H:%M:%S') }}</strong> ({{ pulang_hari_ini.jarak_meter|round(0)|int }} m).
+          </div>
+        {% else %}
+          {% if barber_lat is none or barber_lon is none %}
+            <div class="alert alert-warning small">
+              <strong>Lokasi barbershop belum diatur!</strong>
+              {% if session.get('user_role') == 'admin' %}
+                Isi koordinat di panel <strong>Pengaturan Lokasi Barbershop</strong> di sebelah kanan (bisa klik tombol <em>Gunakan GPS Saya</em>).
+              {% else %}
+                Hubungi Admin untuk mengatur titik GPS barbershop terlebih dahulu.
+              {% endif %}
+            </div>
+          {% endif %}
+
+          <!-- Status GPS Radius -->
+          <div id="gpsBox" class="bg-light rounded p-3 mb-3 small d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+              <div class="fw-semibold" id="gpsTitle">Memeriksa lokasi GPS...</div>
+              <div class="text-muted" id="gpsDetail">Pastikan izin lokasi browser diaktifkan.</div>
+            </div>
+            <button type="button" id="btnRefreshGps" class="btn btn-outline-gold btn-sm">Cek Ulang GPS</button>
+          </div>
+
+          <!-- Kamera Real-Time (TANPA input file!) -->
+          <div class="camera-box mb-3">
+            <video id="cameraVideo" autoplay playsinline muted></video>
+            <img id="cameraPreview" alt="Preview Presensi" class="d-none">
+            <span id="cameraLiveBadge" class="camera-badge-live">● LIVE KAMERA</span>
+            <canvas id="cameraCanvas" class="d-none"></canvas>
+          </div>
+
+          <div class="d-flex flex-wrap gap-2 mb-3">
+            <button type="button" id="btnStartCam" class="btn btn-outline-gold btn-sm">Aktifkan Kamera</button>
+            <button type="button" id="btnCapture" class="btn btn-gold btn-sm">Ambil Foto</button>
+            <button type="button" id="btnRetake" class="btn btn-outline-secondary btn-sm d-none">Foto Ulang</button>
+          </div>
+
+          <form id="formPresensi" method="POST" action="{{ url_for('presensi.absen') }}">
+            <input type="hidden" name="foto_data" id="fotoData">
+            <input type="hidden" name="latitude" id="inputLat">
+            <input type="hidden" name="longitude" id="inputLon">
+            <div class="mb-3">
+              <label for="catatan" class="form-label small fw-semibold">Catatan (opsional)</label>
+              <input type="text" class="form-control form-control-sm" id="catatan" name="catatan" maxlength="255" placeholder="Contoh: Shift pagi tepat waktu">
+            </div>
+            <div class="d-grid gap-2">
+              {% if not masuk_hari_ini %}
+                <button type="submit" name="jenis" value="masuk" id="btnSubmitPresensi" class="btn btn-gold btn-lg" disabled>
+                  Kirim Presensi Masuk
+                </button>
+              {% else %}
+                <button type="submit" name="jenis" value="pulang" id="btnSubmitPresensi" class="btn btn-gold btn-lg" disabled>
+                  Kirim Presensi Pulang
+                </button>
+              {% endif %}
+              <div id="submitHint" class="small text-muted text-center">
+                Ambil foto kamera &amp; pastikan berada dalam radius {{ radius_meter }} meter untuk mengaktifkan tombol.
+              </div>
+            </div>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Kolom Kanan: Info Lokasi & Pengaturan Admin -->
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header fw-semibold">
+        {% if session.get('user_role') == 'admin' %}
+          Pengaturan Lokasi &amp; Profil Barbershop
+        {% else %}
+          Informasi Lokasi Barbershop
+        {% endif %}
+      </div>
+      <div class="card-body p-4">
+        {% set p_nama = pengaturan.nama_barber if pengaturan is mapping else pengaturan.nama_barber %}
+        {% set p_alamat = pengaturan.alamat if pengaturan is mapping else pengaturan.alamat %}
+        {% set p_telepon = pengaturan.telepon if pengaturan is mapping else pengaturan.telepon %}
+        {% set p_jam = pengaturan.jam_buka if pengaturan is mapping else pengaturan.jam_buka %}
+
+        {% if session.get('user_role') == 'admin' %}
+          <form method="POST" action="{{ url_for('presensi.simpan_pengaturan') }}">
+            <div class="mb-2">
+              <label for="nama_barber" class="form-label small fw-semibold">Nama Barbershop</label>
+              <input type="text" class="form-control form-control-sm" id="nama_barber" name="nama_barber" value="{{ p_nama }}" required>
+            </div>
+            <div class="mb-2">
+              <label for="alamat" class="form-label small fw-semibold">Alamat Lengkap</label>
+              <input type="text" class="form-control form-control-sm" id="alamat" name="alamat" value="{{ p_alamat }}" required>
+            </div>
+            <div class="row g-2 mb-2">
+              <div class="col-6">
+                <label for="telepon" class="form-label small fw-semibold">Telepon / WA</label>
+                <input type="text" class="form-control form-control-sm" id="telepon" name="telepon" value="{{ p_telepon }}" required>
+              </div>
+              <div class="col-6">
+                <label for="radius_meter" class="form-label small fw-semibold">Radius (meter)</label>
+                <input type="number" class="form-control form-control-sm" id="radius_meter" name="radius_meter" min="10" max="5000" value="{{ radius_meter }}" required>
+              </div>
+            </div>
+            <div class="mb-2">
+              <label for="jam_buka" class="form-label small fw-semibold">Jam Buka</label>
+              <input type="text" class="form-control form-control-sm" id="jam_buka" name="jam_buka" value="{{ p_jam }}" required>
+            </div>
+            <div class="row g-2 mb-2">
+              <div class="col-6">
+                <label for="cfg_lat" class="form-label small fw-semibold">Latitude</label>
+                <input type="text" class="form-control form-control-sm" id="cfg_lat" name="latitude" value="{{ barber_lat if barber_lat is not none else '' }}" placeholder="-6.200000">
+              </div>
+              <div class="col-6">
+                <label for="cfg_lon" class="form-label small fw-semibold">Longitude</label>
+                <input type="text" class="form-control form-control-sm" id="cfg_lon" name="longitude" value="{{ barber_lon if barber_lon is not none else '' }}" placeholder="106.816666">
+              </div>
+            </div>
+            <div class="d-grid gap-2 mt-3">
+              <button type="button" id="btnUseMyLoc" class="btn btn-outline-gold btn-sm">
+                Gunakan Lokasi GPS Saya Saat Ini
+              </button>
+              <button type="submit" class="btn btn-gold btn-sm">
+                Simpan Pengaturan Lokasi
+              </button>
+            </div>
+          </form>
+        {% else %}
+          <div class="small">
+            <div class="mb-2"><span class="text-muted">Nama:</span> <strong class="text-white">{{ p_nama }}</strong></div>
+            <div class="mb-2"><span class="text-muted">Alamat:</span> {{ p_alamat }}</div>
+            <div class="mb-2"><span class="text-muted">Radius Presensi:</span> <strong style="color: var(--gold);">{{ radius_meter }} meter</strong></div>
+            {% if barber_lat is not none and barber_lon is not none %}
+              <div class="mb-3"><span class="text-muted">Koordinat:</span> <code>{{ barber_lat }}, {{ barber_lon }}</code></div>
+              <a href="https://www.google.com/maps?q={{ barber_lat }},{{ barber_lon }}" target="_blank" rel="noopener" class="btn btn-outline-gold btn-sm w-100">
+                Lihat Titik Barbershop di Google Maps
+              </a>
+            {% else %}
+              <div class="text-warning">Koordinat belum diatur oleh Admin.</div>
+            {% endif %}
+          </div>
+        {% endif %}
+
+        {% if barber_lat is not none and barber_lon is not none %}
+          <div class="mt-3 rounded overflow-hidden border" style="height: 190px;">
+            <iframe
+              title="Peta Titik Presensi"
+              src="https://maps.google.com/maps?q={{ barber_lat }},{{ barber_lon }}&z=16&output=embed"
+              width="100%"
+              height="100%"
+              style="border:0; filter: grayscale(20%) contrast(1.05);"
+              loading="lazy"
+            ></iframe>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- REKAPITULASI MINGGUAN & BULANAN -->
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <div>
+    <h2 class="h4 mb-0 fw-bold text-white">Rekapitulasi Presensi</h2>
+    <div class="small text-muted">
+      Periode: <strong>{{ tgl_mulai.strftime('%d-%m-%Y') }}</strong> s/d <strong>{{ tgl_selesai.strftime('%d-%m-%Y') }}</strong>
+    </div>
+  </div>
+  <a
+    href="{{ url_for('presensi.export_csv', periode=periode, ref=ref_val, id_admin=filter_admin_id or '') }}"
+    class="btn btn-outline-gold btn-sm"
+  >
+    Export CSV
+  </a>
+</div>
+
+<ul class="nav nav-pills gap-2 mb-3">
+  <li class="nav-item">
+    <a
+      class="nav-link py-1 px-3 {% if periode == 'mingguan' %}active bg-dark{% else %}bg-white border{% endif %}"
+      href="{{ url_for('presensi.halaman_presensi', periode='mingguan', id_admin=filter_admin_id or '') }}"
+    >
+      Mingguan
+    </a>
+  </li>
+  <li class="nav-item">
+    <a
+      class="nav-link py-1 px-3 {% if periode == 'bulanan' %}active bg-dark{% else %}bg-white border{% endif %}"
+      href="{{ url_for('presensi.halaman_presensi', periode='bulanan', id_admin=filter_admin_id or '') }}"
+    >
+      Bulanan
+    </a>
+  </li>
+</ul>
+
+<form method="GET" action="{{ url_for('presensi.halaman_presensi') }}" class="card mb-4">
+  <div class="card-body py-3">
+    <input type="hidden" name="periode" value="{{ periode }}">
+    <div class="row g-2 align-items-end">
+      <div class="col-md-4">
+        <label for="ref" class="form-label small text-muted mb-1">
+          {% if periode == 'bulanan' %}Pilih Bulan{% else %}Pilih Tanggal Dalam Minggu{% endif %}
+        </label>
+        <input
+          type="{% if periode == 'bulanan' %}month{% else %}date{% endif %}"
+          class="form-control form-control-sm"
+          id="ref"
+          name="ref"
+          value="{{ ref_val }}"
+        >
+      </div>
+      {% if session.get('user_role') == 'admin' %}
+        <div class="col-md-4">
+          <label for="id_admin" class="form-label small text-muted mb-1">Filter Staf</label>
+          <select class="form-select form-select-sm" id="id_admin" name="id_admin">
+            <option value="">Semua Staf</option>
+            {% for s in staf_list %}
+              <option value="{{ s.id_admin }}" {% if filter_admin_id == s.id_admin %}selected{% endif %}>
+                {{ s.nama }} ({{ s.role|title }})
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+      {% endif %}
+      <div class="col-md-4 d-flex gap-2">
+        <button type="submit" class="btn btn-gold btn-sm flex-grow-1">Tampilkan Rekap</button>
+        <a href="{{ url_for('presensi.halaman_presensi', periode=periode) }}" class="btn btn-outline-secondary btn-sm">Reset</a>
+      </div>
+    </div>
+  </div>
+</form>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3">
+    <div class="card h-100"><div class="card-body">
+      <div class="small text-muted">Total Hari Hadir</div>
+      <div class="fs-3 fw-bold" style="color: var(--gold);">{{ ringkasan.total_hadir }}</div>
+    </div></div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100"><div class="card-body">
+      <div class="small text-muted">Hadir Lengkap</div>
+      <div class="fs-3 fw-bold text-success">{{ ringkasan.lengkap }}</div>
+    </div></div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100"><div class="card-body">
+      <div class="small text-muted">Total Jam Kerja</div>
+      <div class="fs-3 fw-bold text-white">{{ ringkasan.total_jam_kerja }}</div>
+    </div></div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100"><div class="card-body">
+      <div class="small text-muted">Rata-rata Jarak GPS</div>
+      <div class="fs-3 fw-bold text-info">{{ ringkasan.rata_jarak }} m</div>
+    </div></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0 small">
+      <thead class="table-light">
+        <tr>
+          <th>Tanggal</th>
+          <th>Staf</th>
+          <th>Masuk (Foto &amp; Jarak)</th>
+          <th>Pulang (Foto &amp; Jarak)</th>
+          <th>Durasi</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rekap_rows %}
+          <tr>
+            <td class="fw-semibold">{{ row.tanggal.strftime('%d-%m-%Y') }}</td>
+            <td>
+              <div class="fw-semibold">{{ row.admin.nama if row.admin else '-' }}</div>
+              <div class="text-muted">{{ row.admin.role|title if row.admin else '' }}</div>
+            </td>
+            <td>
+              {% if row.masuk %}
+                <div class="d-flex align-items-center gap-2">
+                  <img
+                    src="{{ url_for('static', filename='uploads/presensi/' ~ row.masuk.foto) }}"
+                    alt="Foto Masuk"
+                    class="thumb-presensi btn-zoom-foto"
+                    data-src="{{ url_for('static', filename='uploads/presensi/' ~ row.masuk.foto) }}"
+                    data-caption="Masuk • {{ row.admin.nama }} • {{ row.tanggal.strftime('%d-%m-%Y') }} {{ row.masuk.waktu.strftime('%H:%M:%S') }} ({{ row.masuk.jarak_meter|round(0)|int }} m)"
+                  >
+                  <div>
+                    <div class="fw-semibold">{{ row.masuk.waktu.strftime('%H:%M:%S') }}</div>
+                    <a
+                      href="https://www.google.com/maps?q={{ row.masuk.latitude }},{{ row.masuk.longitude }}"
+                      target="_blank"
+                      rel="noopener"
+                      class="text-decoration-none"
+                      style="color: var(--gold);"
+                    >
+                      {{ row.masuk.jarak_meter|round(0)|int }} m ↗
+                    </a>
+                  </div>
+                </div>
+              {% else %}
+                <span class="text-muted">-</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if row.pulang %}
+                <div class="d-flex align-items-center gap-2">
+                  <img
+                    src="{{ url_for('static', filename='uploads/presensi/' ~ row.pulang.foto) }}"
+                    alt="Foto Pulang"
+                    class="thumb-presensi btn-zoom-foto"
+                    data-src="{{ url_for('static', filename='uploads/presensi/' ~ row.pulang.foto) }}"
+                    data-caption="Pulang • {{ row.admin.nama }} • {{ row.tanggal.strftime('%d-%m-%Y') }} {{ row.pulang.waktu.strftime('%H:%M:%S') }} ({{ row.pulang.jarak_meter|round(0)|int }} m)"
+                  >
+                  <div>
+                    <div class="fw-semibold">{{ row.pulang.waktu.strftime('%H:%M:%S') }}</div>
+                    <a
+                      href="https://www.google.com/maps?q={{ row.pulang.latitude }},{{ row.pulang.longitude }}"
+                      target="_blank"
+                      rel="noopener"
+                      class="text-decoration-none"
+                      style="color: var(--gold);"
+                    >
+                      {{ row.pulang.jarak_meter|round(0)|int }} m ↗
+                    </a>
+                  </div>
+                </div>
+              {% else %}
+                <span class="text-muted">-</span>
+              {% endif %}
+            </td>
+            <td>{{ row.durasi_teks }}</td>
+            <td><span class="badge bg-{{ row.status_class }}">{{ row.status }}</span></td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="6" class="text-center text-muted py-4">Belum ada data presensi pada periode ini.</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Modal Preview Foto Presensi -->
+<div class="modal fade" id="modalFotoPresensi" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content" style="background: var(--bg-surface); border-color: var(--border-strong);">
+      <div class="modal-header border-bottom">
+        <h5 class="modal-title h6" id="modalFotoCaption">Foto Presensi</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+      </div>
+      <div class="modal-body text-center">
+        <img id="modalFotoImg" src="" alt="Foto Presensi" class="img-fluid rounded">
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const barberLat = {{ barber_lat|tojson }};
+  const barberLon = {{ barber_lon|tojson }};
+  const radiusMeter = {{ radius_meter|tojson }};
+
+  const video = document.getElementById("cameraVideo");
+  const preview = document.getElementById("cameraPreview");
+  const canvas = document.getElementById("cameraCanvas");
+  const liveBadge = document.getElementById("cameraLiveBadge");
+  const fotoDataInput = document.getElementById("fotoData");
+  const inputLat = document.getElementById("inputLat");
+  const inputLon = document.getElementById("inputLon");
+  const btnSubmit = document.getElementById("btnSubmitPresensi");
+  const submitHint = document.getElementById("submitHint");
+  const gpsTitle = document.getElementById("gpsTitle");
+  const gpsDetail = document.getElementById("gpsDetail");
+  const gpsBox = document.getElementById("gpsBox");
+
+  let stream = null;
+  let hasPhoto = false;
+  let gpsValid = false;
+
+  function haversineMeter(lat1, lon1, lat2, lon2) {
+    const R = 6371000;
+    const toRad = (d) => (d * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function syncSubmitState() {
+    if (!btnSubmit) return;
+    const ok = hasPhoto && gpsValid;
+    btnSubmit.disabled = !ok;
+    if (!submitHint) return;
+    if (ok) {
+      submitHint.textContent = "Foto & lokasi GPS valid. Silakan kirim presensi.";
+      submitHint.className = "small text-success text-center";
+    } else if (!gpsValid) {
+      submitHint.textContent = `Harus berada dalam radius maksimal ${radiusMeter} meter dari barbershop.`;
+      submitHint.className = "small text-danger text-center";
+    } else {
+      submitHint.textContent = "Silakan tekan Ambil Foto dari kamera terlebih dahulu.";
+      submitHint.className = "small text-warning text-center";
+    }
+  }
+
+  function checkGps() {
+    if (!gpsTitle) return;
+    if (barberLat === null || barberLon === null) {
+      gpsTitle.textContent = "Lokasi barbershop belum diatur";
+      gpsDetail.textContent = "Admin harus mengatur Latitude & Longitude terlebih dahulu.";
+      gpsValid = false;
+      syncSubmitState();
+      return;
+    }
+    if (!navigator.geolocation) {
+      gpsTitle.textContent = "Browser tidak mendukung GPS";
+      gpsValid = false;
+      syncSubmitState();
+      return;
+    }
+    gpsTitle.textContent = "Mengambil koordinat GPS...";
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        if (inputLat) inputLat.value = lat.toFixed(7);
+        if (inputLon) inputLon.value = lon.toFixed(7);
+        const jarak = haversineMeter(lat, lon, barberLat, barberLon);
+        if (jarak <= radiusMeter) {
+          gpsValid = true;
+          gpsTitle.innerHTML = `<span class="text-success">● Dalam Radius (${Math.round(jarak)} m)</span>`;
+          gpsDetail.textContent = `Maksimal ${radiusMeter} m • Koordinat: ${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+          if (gpsBox) gpsBox.style.border = "1px solid rgba(25,135,84,0.55)";
+        } else {
+          gpsValid = false;
+          gpsTitle.innerHTML = `<span class="text-danger">● Di Luar Radius (${Math.round(jarak)} m)</span>`;
+          gpsDetail.textContent = `Maksimal ${radiusMeter} m dari barbershop. Mendekatlah lalu klik Cek Ulang GPS.`;
+          if (gpsBox) gpsBox.style.border = "1px solid rgba(200,30,30,0.55)";
+        }
+        syncSubmitState();
+      },
+      (err) => {
+        gpsValid = false;
+        gpsTitle.innerHTML = `<span class="text-danger">Gagal mengakses GPS</span>`;
+        gpsDetail.textContent = err.message || "Izinkan akses lokasi pada browser Anda.";
+        syncSubmitState();
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+    );
+  }
+
+  async function startCamera() {
+    if (!video || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    try {
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop());
+      }
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+      video.srcObject = stream;
+      video.classList.remove("d-none");
+      if (preview) preview.classList.add("d-none");
+      if (liveBadge) liveBadge.classList.remove("d-none");
+    } catch (err) {
+      alert("Tidak dapat mengakses kamera: " + (err.message || err));
+    }
+  }
+
+  const btnStartCam = document.getElementById("btnStartCam");
+  const btnCapture = document.getElementById("btnCapture");
+  const btnRetake = document.getElementById("btnRetake");
+  const btnRefreshGps = document.getElementById("btnRefreshGps");
+
+  if (btnStartCam) btnStartCam.addEventListener("click", startCamera);
+  if (btnRefreshGps) btnRefreshGps.addEventListener("click", checkGps);
+
+  if (btnCapture && video && canvas && preview) {
+    btnCapture.addEventListener("click", () => {
+      if (!video.videoWidth) {
+        alert("Aktifkan kamera terlebih dahulu.");
+        return;
+      }
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      // Stamp waktu real-time di pojok bawah foto
+      const nowStr = new Date().toLocaleString("id-ID");
+      ctx.fillStyle = "rgba(0,0,0,0.58)";
+      ctx.fillRect(0, canvas.height - 28, canvas.width, 28);
+      ctx.fillStyle = "#c9a45c";
+      ctx.font = "bold 13px sans-serif";
+      ctx.fillText("PRESENSI LIVE • " + nowStr, 10, canvas.height - 9);
+
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+      fotoDataInput.value = dataUrl;
+      preview.src = dataUrl;
+      preview.classList.remove("d-none");
+      video.classList.add("d-none");
+      if (liveBadge) liveBadge.classList.add("d-none");
+      btnCapture.classList.add("d-none");
+      if (btnRetake) btnRetake.classList.remove("d-none");
+      hasPhoto = true;
+      syncSubmitState();
+    });
+  }
+
+  if (btnRetake && video && preview && btnCapture) {
+    btnRetake.addEventListener("click", () => {
+      hasPhoto = false;
+      fotoDataInput.value = "";
+      preview.classList.add("d-none");
+      video.classList.remove("d-none");
+      if (liveBadge) liveBadge.classList.remove("d-none");
+      btnRetake.classList.add("d-none");
+      btnCapture.classList.remove("d-none");
+      syncSubmitState();
+    });
+  }
+
+  if (video) {
+    startCamera();
+    checkGps();
+  }
+
+  // Tombol Admin: Ambil Koordinat Barbershop saat ini
+  const btnUseMyLoc = document.getElementById("btnUseMyLoc");
+  if (btnUseMyLoc) {
+    btnUseMyLoc.addEventListener("click", () => {
+      if (!navigator.geolocation) {
+        alert("Browser tidak mendukung GPS.");
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          document.getElementById("cfg_lat").value = pos.coords.latitude.toFixed(7);
+          document.getElementById("cfg_lon").value = pos.coords.longitude.toFixed(7);
+        },
+        (err) => alert("Gagal mendapatkan lokasi: " + err.message),
+        { enableHighAccuracy: true, timeout: 12000 }
+      );
+    });
+  }
+
+  // Zoom foto presensi di modal
+  const modalEl = document.getElementById("modalFotoPresensi");
+  if (modalEl) {
+    const bsModal = new bootstrap.Modal(modalEl);
+    document.querySelectorAll(".btn-zoom-foto").forEach((img) => {
+      img.addEventListener("click", () => {
+        document.getElementById("modalFotoImg").src = img.dataset.src;
+        document.getElementById("modalFotoCaption").textContent = img.dataset.caption;
+        bsModal.show();
+      });
+    });
+  }
+</script>
+{% endblock %}

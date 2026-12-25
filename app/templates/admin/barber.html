@@ -24,6 +24,7 @@
       <div class="card-body">
         <form
           method="POST"
+          enctype="multipart/form-data"
           action="{% if edit_item %}{{ url_for('admin.barber_edit', id_barber=edit_item.id_barber) }}{% else %}{{ url_for('admin.barber_tambah') }}{% endif %}"
         >
           <div class="mb-3">
@@ -37,6 +38,20 @@
           <div class="mb-3">
             <label for="jadwal_kerja" class="form-label small fw-semibold">Jadwal Kerja</label>
             <input type="text" class="form-control form-control-sm" id="jadwal_kerja" name="jadwal_kerja" value="{{ form_data.get('jadwal_kerja', '') }}" placeholder="Contoh: Sen-Sab 09:00-20:00" required>
+          </div>
+          <div class="mb-3">
+            <label for="foto" class="form-label small fw-semibold">Foto Profil Wajah (PNG/JPG/WEBP)</label>
+            <input type="file" class="form-control form-control-sm" id="foto" name="foto" accept=".png,.jpg,.jpeg,.webp">
+            <div class="form-text">Otomatis tersimpan ke folder static &amp; langsung tampil di halaman utama.</div>
+            {% if edit_item and barber_image_url(edit_item) %}
+              <div class="d-flex align-items-center gap-2 mt-2">
+                <img src="{{ barber_image_url(edit_item) }}" alt="{{ edit_item.nama }}" class="thumb-barber">
+                <div class="form-check mb-0">
+                  <input class="form-check-input" type="checkbox" id="hapus_foto" name="hapus_foto">
+                  <label class="form-check-label small text-danger" for="hapus_foto">Hapus foto saat ini</label>
+                </div>
+              </div>
+            {% endif %}
           </div>
           <div class="form-check mb-3">
             <input class="form-check-input" type="checkbox" id="aktif" name="aktif" {% if form_data.get('aktif') %}checked{% endif %}>
@@ -72,8 +87,18 @@
           <tbody>
             {% for b in barber_items %}
               {% set total_res = jumlah_reservasi.get(b.id_barber, 0) %}
+              {% set b_foto = barber_image_url(b) %}
               <tr>
-                <td class="fw-semibold">{{ b.nama }}</td>
+                <td>
+                  <div class="d-flex align-items-center gap-2">
+                    {% if b_foto %}
+                      <img src="{{ b_foto }}" alt="{{ b.nama }}" class="thumb-barber">
+                    {% else %}
+                      <span class="thumb-barber d-inline-flex align-items-center justify-content-center fw-bold" style="color: var(--gold);">{{ b.nama[:1]|upper }}</span>
+                    {% endif %}
+                    <span class="fw-semibold">{{ b.nama }}</span>
+                  </div>
+                </td>
                 <td>{{ b.spesialisasi or '-' }}</td>
                 <td>{{ b.jadwal_kerja }}</td>
                 <td>

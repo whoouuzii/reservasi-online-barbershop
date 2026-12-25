@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}Ubah Jadwal - BARBER & CO{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-7">
+    <div class="card shadow-sm">
+      <div class="card-body p-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <div>
+            <div class="section-eyebrow">Reschedule</div>
+            <h1 class="h4 mb-0 fw-bold text-white">Ubah Jadwal Reservasi</h1>
+          </div>
+          <a href="{{ url_for('pelanggan.riwayat') }}" class="btn btn-outline-secondary btn-sm">Kembali</a>
+        </div>
+
+        <div class="bg-light rounded p-3 mb-4 small">
+          <div class="d-flex justify-content-between mb-1">
+            <span class="text-muted">Kode Booking</span>
+            <strong>{{ reservasi.kode_booking }}</strong>
+          </div>
+          <div class="d-flex justify-content-between mb-1">
+            <span class="text-muted">Jadwal Saat Ini</span>
+            <span>{{ reservasi.tanggal_reservasi.strftime('%d-%m-%Y') }} pukul {{ reservasi.jam_reservasi.strftime('%H:%M') }} WIB</span>
+          </div>
+          <div class="d-flex justify-content-between">
+            <span class="text-muted">Kapster Saat Ini</span>
+            <span>{{ reservasi.barber.nama }}</span>
+          </div>
+        </div>
+
+        <form method="POST">
+          <div class="mb-3">
+            <label for="id_barber" class="form-label fw-semibold">Kapster Baru</label>
+            <select class="form-select" id="id_barber" name="id_barber" required>
+              {% for b in barber_list %}
+                <option value="{{ b.id_barber }}" {% if b.id_barber == reservasi.id_barber %}selected{% endif %}>
+                  {{ b.nama }} — {{ b.spesialisasi or 'Master Barber' }}
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-3">
+            <label for="tanggal_reservasi" class="form-label fw-semibold">Tanggal Baru</label>
+            <input type="date" class="form-control" id="tanggal_reservasi" name="tanggal_reservasi" min="{{ today_iso }}" value="{{ reservasi.tanggal_reservasi.isoformat() }}" required>
+          </div>
+          <div class="mb-4">
+            <label for="jam_reservasi" class="form-label fw-semibold">Pilih Jam Baru</label>
+            <select class="form-select d-none" id="jam_reservasi" name="jam_reservasi" required>
+              <option value="">-- Pilih Jam --</option>
+              {% for j in jam_list %}
+                <option value="{{ j }}" {% if j == reservasi.jam_reservasi.strftime('%H:%M') %}selected{% endif %}>{{ j }}</option>
+              {% endfor %}
+            </select>
+            <div id="slotGrid" class="d-flex flex-wrap gap-2"></div>
+            <div id="slotInfo" class="small text-muted mt-1"></div>
+          </div>
+          <button type="submit" class="btn btn-gold w-100">Simpan Jadwal Baru</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const barberSelect = document.getElementById("id_barber");
+  const tanggalInput = document.getElementById("tanggal_reservasi");
+  const jamSelect = document.getElementById("jam_reservasi");
+  const slotGrid = document.getElementById("slotGrid");
+  const slotInfo = document.getElementById("slotInfo");
+  const slotApiUrl = {{ url_for('pelanggan.api_slot_tersedia')|tojson }};
+  const durasi = {{ total_durasi|tojson }};
+  const excludeId = {{ reservasi.id_reservasi|tojson }};
+
+  async function loadSlots() {
+    const params = new URLSearchParams({
+      id_barber: barberSelect.value,
+      tanggal: tanggalInput.value,
+      durasi,
+      exclude: excludeId,
+    });
+    slotInfo.textContent = "Memuat jadwal tersedia...";
+    try {
+      const res = await fetch(`${slotApiUrl}?${params.toString()}`);
+      const data = await res.json();
+      slotGrid.innerHTML = "";
+      let stillValid = false;
+      (data.slots || []).forEach((s) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.jam = s.jam;
+        if (s.tersedia) {
+          const isSel = s.jam === jamSelect.value;
+          if (isSel) stillValid = true;
+          btn.className = "btn btn-sm " + (isSel ? "btn-gold" : "btn-outline-gold");
+          btn.textContent = s.jam;
+          btn.addEventListener("click", () => {
+            jamSelect.value = s.jam;
+            slotGrid.querySelectorAll("button[data-jam]").forEach((b) => {
+              if (!b.disabled) {
+                b.className = "btn btn-sm " + (b.dataset.jam === s.jam ? "btn-gold" : "btn-outline-gold");
+              }
+            });
+          });
+        } else {
+          btn.className = "btn btn-sm btn-outline-secondary opacity-50";
+          btn.disabled = true;
+          btn.textContent = s.jam;
+          btn.title = s.alasan || "Terisi";
+        }
+        slotGrid.appendChild(btn);
+      });
+      if (!stillValid) jamSelect.value = "";
+      slotInfo.textContent = "Pilih salah satu jam aktif yang tersedia.";
+    } catch {
+      slotInfo.textContent = "Gagal memuat slot jam.";
+    }
+  }
+
+  barberSelect.addEventListener("change", loadSlots);
+  tanggalInput.addEventListener("change", loadSlots);
+  loadSlots();
+</script>
+{% endblock %}

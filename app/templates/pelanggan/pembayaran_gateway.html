@@ -1,0 +1,268 @@
+{% extends "base.html" %}
+{% block title %}Menunggu Pembayaran - Reservasi Online Barbershop{% endblock %}
+
+{% block content %}
+{% set is_qris = metode_label == 'qris' %}
+{% set is_ewallet = metode_label == 'ewallet' %}
+{% set is_transfer = metode_label == 'transfer' %}
+
+{% if is_qris %}
+  {% set btn_lihat_label = "Lihat Kode Pembayaran (QR)" %}
+  {% set metode_display = "QRIS" %}
+{% elif is_ewallet %}
+  {% set btn_lihat_label = "Lihat Pembayaran E-Wallet" %}
+  {% set metode_display = "E-Wallet" %}
+{% else %}
+  {% set btn_lihat_label = "Lihat Nomor Pembayaran" %}
+  {% set metode_display = "Transfer Bank / Virtual Account" %}
+{% endif %}
+
+<div class="row justify-content-center">
+  <div class="col-md-8 col-lg-6">
+    <div class="card shadow-sm border-0 overflow-hidden">
+      <div class="bg-dark text-white px-4 py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+          <div class="fw-semibold">Pembayaran Reservasi</div>
+          <div class="small text-secondary">Kode Booking: {{ reservasi.kode_booking }}</div>
+        </div>
+        <span class="badge bg-warning text-dark">Menunggu Pembayaran</span>
+      </div>
+
+      <div class="card-body p-4">
+        <!-- Ringkasan Tagihan -->
+        <div class="bg-light rounded p-3 mb-4 small">
+          <div class="d-flex justify-content-between mb-1">
+            <span class="text-muted">Order ID</span>
+            <code>{{ pembayaran.bukti_bayar }}</code>
+          </div>
+          <div class="d-flex justify-content-between mb-1">
+            <span class="text-muted">Metode</span>
+            <strong>{{ metode_display }}</strong>
+          </div>
+          <div class="d-flex justify-content-between mb-1">
+            <span class="text-muted">Jadwal</span>
+            <span>{{ reservasi.tanggal_reservasi.strftime('%d-%m-%Y') }} pukul {{ reservasi.jam_reservasi.strftime('%H:%M') }} WIB</span>
+          </div>
+          {% if instruksi.expiry_time %}
+            <div class="d-flex justify-content-between mb-1">
+              <span class="text-muted">Batas Pembayaran</span>
+              <strong class="text-danger">{{ instruksi.expiry_time }}</strong>
+            </div>
+          {% endif %}
+          {% if pembayaran.nominal_diskon and pembayaran.nominal_diskon > 0 %}
+            <div class="d-flex justify-content-between text-success mb-1">
+              <span>Diskon ({{ pembayaran.kode_promo }})</span>
+              <strong>-{{ pembayaran.nominal_diskon|rupiah }}</strong>
+            </div>
+          {% endif %}
+          <div class="d-flex justify-content-between border-top pt-2 mt-2 align-items-center">
+            <span class="fw-semibold">Total Tagihan</span>
+            <strong class="fs-4 text-dark">{{ pembayaran.jumlah_bayar|rupiah }}</strong>
+          </div>
+        </div>
+
+        <!-- QR Code jika tersedia langsung -->
+        {% if instruksi.qr_url %}
+          <div class="border rounded-3 p-3 mb-4 text-center bg-white">
+            <span class="badge bg-danger mb-2">QRIS</span>
+            <div class="my-2">
+              <img
+                src="{{ instruksi.qr_url }}"
+                alt="Kode QR Pembayaran"
+                class="img-fluid border rounded p-2 bg-white"
+                style="max-width: 220px;"
+              >
+            </div>
+            <div class="small text-muted">
+              Scan kode QR di atas menggunakan aplikasi e-wallet atau mobile banking Anda.
+            </div>
+          </div>
+        {% endif %}
+
+        <!-- Nomor Virtual Account / Kode Pembayaran jika sudah dipilih di Midtrans -->
+        {% if instruksi.va_list %}
+          <div class="border rounded-3 p-3 mb-4 bg-white">
+            <div class="fw-semibold small mb-2">Nomor Pembayaran</div>
+            {% for va in instruksi.va_list %}
+              <div class="bg-light rounded p-2 {% if not loop.last %}mb-2{% endif %}">
+                <div class="small text-muted mb-1">{{ va.label }}</div>
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                  <code class="fs-5 fw-bold text-dark">{{ va.nomor }}</code>
+                  <button
+                    type="button"
+                    class="btn btn-outline-dark btn-sm btn-copy-nomor"
+                    data-nomor="{{ va.nomor }}"
+                  >
+                    Salin
+                  </button>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+
+        {% if instruksi.deeplink_url %}
+          <div class="d-grid mb-3">
+            <a
+              href="{{ instruksi.deeplink_url }}"
+              target="_blank"
+              rel="noopener"
+              class="btn btn-primary"
+            >
+              Buka Aplikasi E-Wallet
+            </a>
+          </div>
+        {% endif %}
+
+        <!-- Keterangan status Menunggu Pembayaran -->
+        <div class="alert alert-warning small d-flex align-items-start gap-2 mb-4">
+          <span class="rounded-circle bg-warning border border-dark-subtle d-inline-block mt-1 flex-shrink-0" style="width: 10px; height: 10px;"></span>
+          <div>
+            <strong>Menunggu Pembayaran.</strong>
+            {% if not instruksi.va_list and not instruksi.qr_url %}
+              {% if snap_token or redirect_url %}
+                Klik tombol <strong>{{ btn_lihat_label }}</strong> di bawah untuk membuka kode pembayaran Anda{% if not is_production %} (Midtrans Sandbox){% endif %}.
+              {% else %}
+                Sesi kode pembayaran lama tidak tersimpan di browser ini. Silakan klik <strong>Cek Status</strong> atau <strong>Buat Ulang / Ganti Metode</strong> untuk mendapatkan kode pembayaran baru.
+              {% endif %}
+            {% else %}
+              Setelah pembayaran selesai, klik <strong>Cek Status Pembayaran</strong> bila status belum berubah otomatis.
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Tombol Aksi Utama -->
+        <div class="d-grid gap-2">
+          {% if snap_token and client_key %}
+            <button type="button" id="btnBukaSnap" class="btn btn-success btn-lg">
+              {{ btn_lihat_label }}
+            </button>
+          {% elif redirect_url %}
+            <a href="{{ redirect_url }}" target="_blank" rel="noopener" class="btn btn-success btn-lg">
+              {{ btn_lihat_label }}
+            </a>
+          {% endif %}
+
+          {% if redirect_url and snap_token and client_key %}
+            <a href="{{ redirect_url }}" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm">
+              Buka Halaman Pembayaran di Tab Baru
+            </a>
+          {% endif %}
+
+          <form method="POST" action="{{ url_for('payment.cek_status_midtrans', id_reservasi=reservasi.id_reservasi) }}" class="d-grid">
+            <button type="submit" class="btn btn-outline-success">
+              Cek Status Pembayaran
+            </button>
+          </form>
+
+          <form
+            method="POST"
+            action="{{ url_for('payment.batal_sesi_midtrans', id_reservasi=reservasi.id_reservasi) }}"
+            class="d-grid"
+            data-confirm="Reset sesi pembayaran ini dan pilih metode lain?"
+          >
+            <button type="submit" class="btn btn-outline-secondary btn-sm">
+              {% if snap_token or redirect_url %}Ganti Metode Pembayaran{% else %}Buat Ulang / Ganti Metode{% endif %}
+            </button>
+          </form>
+
+          <a href="{{ url_for('pelanggan.riwayat') }}" class="btn btn-link text-muted btn-sm mt-1">
+            Kembali ke Riwayat Reservasi
+          </a>
+          <div id="autoPollInfo" class="small text-muted text-center mt-1">
+            Mengecek status pembayaran secara otomatis setiap 6 detik...
+          </div>
+        </div>
+      </div>
+
+      <div class="card-footer bg-white text-center small text-muted py-2">
+        {% if is_production %}
+          Pembayaran diproses aman melalui Midtrans.
+        {% else %}
+          Mode Midtrans Sandbox — transaksi pengujian.
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if snap_token and client_key %}
+  <script src="{{ snap_js_url }}" data-client-key="{{ client_key }}"></script>
+{% endif %}
+<script>
+  document.querySelectorAll(".btn-copy-nomor").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const nomor = btn.dataset.nomor || "";
+      try {
+        await navigator.clipboard.writeText(nomor);
+        btn.textContent = "Disalin";
+      } catch {
+        btn.textContent = "Gagal";
+      }
+      setTimeout(() => (btn.textContent = "Salin"), 1500);
+    });
+  });
+
+  const btnBukaSnap = document.getElementById("btnBukaSnap");
+  const snapToken = {{ snap_token|tojson }};
+  const redirectUrl = {{ redirect_url|tojson }};
+  const cekUrl = {{ url_for('payment.cek_status_midtrans', id_reservasi=reservasi.id_reservasi)|tojson }};
+  const detailUrl = {{ url_for('payment.detail_midtrans', id_reservasi=reservasi.id_reservasi)|tojson }};
+  const autoOpen = {{ auto_open|tojson }};
+
+  function bukaPembayaranSnap() {
+    if (window.snap && snapToken) {
+      window.snap.pay(snapToken, {
+        onSuccess: function () {
+          window.location.href = cekUrl;
+        },
+        onPending: function () {
+          window.location.href = detailUrl;
+        },
+        onError: function () {
+          window.location.href = cekUrl;
+        },
+        onClose: function () {
+          window.location.href = detailUrl;
+        }
+      });
+    } else if (redirectUrl) {
+      window.location.href = redirectUrl;
+    }
+  }
+
+  if (btnBukaSnap) {
+    btnBukaSnap.addEventListener("click", bukaPembayaranSnap);
+  }
+  if (autoOpen && window.snap && snapToken) {
+    window.addEventListener("load", () => {
+      setTimeout(bukaPembayaranSnap, 250);
+    });
+  }
+
+  // Auto-cek status pembayaran setiap 6 detik (berhenti jika lunas/ditolak)
+  const statusJsonUrl = {{ url_for('payment.status_json_midtrans', id_reservasi=reservasi.id_reservasi)|tojson }};
+  const pollInfo = document.getElementById("autoPollInfo");
+  let pollTimer = null;
+  async function pollStatus() {
+    try {
+      const res = await fetch(statusJsonUrl, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.paid && data.redirect) {
+        if (pollTimer) clearInterval(pollTimer);
+        if (pollInfo) pollInfo.textContent = "Pembayaran berhasil! Mengalihkan...";
+        window.location.href = data.redirect;
+      } else if (data.status === "ditolak" && data.redirect) {
+        if (pollTimer) clearInterval(pollTimer);
+        window.location.href = data.redirect;
+      }
+    } catch {
+      // Abaikan gangguan jaringan sementara
+    }
+  }
+  pollTimer = setInterval(pollStatus, 6000);
+</script>
+{% endblock %}

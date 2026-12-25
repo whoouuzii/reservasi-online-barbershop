@@ -1,10 +1,11 @@
 import csv
 import io
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from flask import (
     Blueprint,
     Response,
+    current_app,
     flash,
     redirect,
     render_template,
@@ -13,9 +14,15 @@ from flask import (
     url_for,
 )
 from sqlalchemy import func
-from app.models import Admin, Barber, Layanan, Pembayaran, Reservasi, Ulasan, db
+from app.models import Admin, Barber, DetailReservasi, Layanan, Pembayaran, Promo, Reservasi, Ulasan, db
 from app.utils.auth import roles_required
-from app.utils.helpers import STATUS_PEMBAYARAN_BADGE, STATUS_RESERVASI_BADGE
+from app.utils.helpers import (
+    STATUS_PEMBAYARAN_BADGE,
+    STATUS_RESERVASI_BADGE,
+    auto_expire_reservasi,
+    hapus_foto_lama,
+    simpan_foto_upload,
+)
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
 
@@ -115,6 +122,7 @@ def _get_laporan_data(mulai_raw: str | None, selesai_raw: str | None):
 @admin_bp.route("/")
 @roles_required("admin")
 def dashboard():
+    auto_expire_reservasi()
     total_pendapatan_raw = (
         db.session.query(func.coalesce(func.sum(Pembayaran.jumlah_bayar), 0))
         .filter(Pembayaran.status_pembayaran == "lunas")
@@ -146,12 +154,68 @@ def dashboard():
         Reservasi.query.order_by(Reservasi.created_at.desc()).limit(5).all()
     )
 
+    # Data grafik 14 hari terakhir (pendapatan lunas per tanggal reservasi)
+    today = date.today()
+    start_14 = today - timedelta(days=13)
+    rev_map = {
+        (start_14 + timedelta(days=i)): 0 for i in range(14)
+    }
+    paid_rows = (
+        db.session.query(Reservasi.tanggal_reservasi, Pembayaran.jumlah_bayar)
+        .join(Pembayaran, Reservasi.id_reservasi == Pembayaran.id_reservasi)
+        .filter(
+            Pembayaran.status_pembayaran == "lunas",
+            Reservasi.tanggal_reservasi >= start_14,
+            Reservasi.tanggal_reservasi <= today,
+        )
+        .all()
+    )
+    for tgl, nominal in paid_rows:
+        if tgl in rev_map:
+            rev_map[tgl] += int(nominal or 0)
+
+    chart_rev_labels = [d.strftime("%d/%m") for d in sorted(rev_map.keys())]
+    chart_rev_values = [rev_map[d] for d in sorted(rev_map.keys())]
+
+    # Layanan terlaris (top 5)
+    top_services = (
+        db.session.query(Layanan.nama_layanan, func.count(DetailReservasi.id_detail))
+        .join(DetailReservasi, Layanan.id_layanan == DetailReservasi.id_layanan)
+        .group_by(Layanan.id_layanan, Layanan.nama_layanan)
+        .order_by(func.count(DetailReservasi.id_detail).desc())
+        .limit(5)
+        .all()
+    )
+    chart_svc_labels = [r[0] for r in top_services]
+    chart_svc_values = [int(r[1]) for r in top_services]
+
+    # Performa kapster (jumlah reservasi non-batal)
+    barber_perf = (
+        db.session.query(Barber.nama, func.count(Reservasi.id_reservasi))
+        .outerjoin(
+            Reservasi,
+            (Barber.id_barber == Reservasi.id_barber)
+            & (Reservasi.status_reservasi != "dibatalkan"),
+        )
+        .group_by(Barber.id_barber, Barber.nama)
+        .order_by(func.count(Reservasi.id_reservasi).desc())
+        .all()
+    )
+    chart_barber_labels = [r[0] for r in barber_perf]
+    chart_barber_values = [int(r[1]) for r in barber_perf]
+
     return render_template(
         "admin/dashboard.html",
         stats=stats,
         reservasi_terbaru=reservasi_terbaru,
         res_badges=STATUS_RESERVASI_BADGE,
         pay_badges=STATUS_PEMBAYARAN_BADGE,
+        chart_rev_labels=chart_rev_labels,
+        chart_rev_values=chart_rev_values,
+        chart_svc_labels=chart_svc_labels,
+        chart_svc_values=chart_svc_values,
+        chart_barber_labels=chart_barber_labels,
+        chart_barber_values=chart_barber_values,
     )
 
 
@@ -195,10 +259,35 @@ def barber_tambah():
             },
         )
 
+    foto_file = request.files.get("foto")
+    foto_nama, foto_err = simpan_foto_upload(
+        foto_file,
+        current_app.config["BARBER_UPLOAD_FOLDER"],
+        "barber",
+        current_app.config["ALLOWED_EXTENSIONS"],
+    )
+    if foto_err:
+        flash(foto_err, "danger")
+        barber_items = Barber.query.order_by(Barber.id_barber.asc()).all()
+        jumlah_reservasi = {b.id_barber: b.reservasi.count() for b in barber_items}
+        return render_template(
+            "admin/barber.html",
+            barber_items=barber_items,
+            jumlah_reservasi=jumlah_reservasi,
+            edit_item=None,
+            form_data={
+                "nama": nama,
+                "spesialisasi": spesialisasi,
+                "jadwal_kerja": jadwal_kerja,
+                "aktif": aktif,
+            },
+        )
+
     barber = Barber(
         nama=nama,
         spesialisasi=spesialisasi or None,
         jadwal_kerja=jadwal_kerja,
+        foto=foto_nama,
         aktif=aktif,
     )
     db.session.add(barber)
@@ -234,6 +323,37 @@ def barber_edit(id_barber):
                     "aktif": aktif,
                 },
             )
+
+        hapus_foto = request.form.get("hapus_foto") == "on"
+        foto_file = request.files.get("foto")
+        if foto_file and foto_file.filename:
+            foto_baru, foto_err = simpan_foto_upload(
+                foto_file,
+                current_app.config["BARBER_UPLOAD_FOLDER"],
+                "barber",
+                current_app.config["ALLOWED_EXTENSIONS"],
+            )
+            if foto_err:
+                flash(foto_err, "danger")
+                barber_items = Barber.query.order_by(Barber.id_barber.asc()).all()
+                jumlah_reservasi = {b.id_barber: b.reservasi.count() for b in barber_items}
+                return render_template(
+                    "admin/barber.html",
+                    barber_items=barber_items,
+                    jumlah_reservasi=jumlah_reservasi,
+                    edit_item=barber,
+                    form_data={
+                        "nama": nama,
+                        "spesialisasi": spesialisasi,
+                        "jadwal_kerja": jadwal_kerja,
+                        "aktif": aktif,
+                    },
+                )
+            hapus_foto_lama(current_app.config["BARBER_UPLOAD_FOLDER"], barber.foto)
+            barber.foto = foto_baru
+        elif hapus_foto and barber.foto:
+            hapus_foto_lama(current_app.config["BARBER_UPLOAD_FOLDER"], barber.foto)
+            barber.foto = None
 
         barber.nama = nama
         barber.spesialisasi = spesialisasi or None
@@ -282,6 +402,7 @@ def barber_hapus(id_barber):
         return redirect(url_for("admin.barber_list"))
 
     nama = barber.nama
+    hapus_foto_lama(current_app.config["BARBER_UPLOAD_FOLDER"], barber.foto)
     db.session.delete(barber)
     db.session.commit()
     flash(f"Barber '{nama}' berhasil dihapus.", "success")
@@ -339,11 +460,31 @@ def layanan_tambah():
             form_data=form_data,
         )
 
+    foto_file = request.files.get("foto")
+    foto_nama, foto_err = simpan_foto_upload(
+        foto_file,
+        current_app.config["LAYANAN_UPLOAD_FOLDER"],
+        "layanan",
+        current_app.config["ALLOWED_EXTENSIONS"],
+    )
+    if foto_err:
+        flash(foto_err, "danger")
+        layanan_items = Layanan.query.order_by(Layanan.id_layanan.asc()).all()
+        jumlah_pakai = {l.id_layanan: l.detail_reservasi.count() for l in layanan_items}
+        return render_template(
+            "admin/layanan.html",
+            layanan_items=layanan_items,
+            jumlah_pakai=jumlah_pakai,
+            edit_item=None,
+            form_data=form_data,
+        )
+
     layanan = Layanan(
         nama_layanan=nama_layanan,
         deskripsi=deskripsi or None,
         durasi_menit=durasi_menit,
         harga=harga,
+        foto=foto_nama,
         aktif=aktif,
     )
     db.session.add(layanan)
@@ -388,6 +529,38 @@ def layanan_edit(id_layanan):
                     "aktif": aktif,
                 },
             )
+
+        hapus_foto = request.form.get("hapus_foto") == "on"
+        foto_file = request.files.get("foto")
+        if foto_file and foto_file.filename:
+            foto_baru, foto_err = simpan_foto_upload(
+                foto_file,
+                current_app.config["LAYANAN_UPLOAD_FOLDER"],
+                "layanan",
+                current_app.config["ALLOWED_EXTENSIONS"],
+            )
+            if foto_err:
+                flash(foto_err, "danger")
+                layanan_items = Layanan.query.order_by(Layanan.id_layanan.asc()).all()
+                jumlah_pakai = {l.id_layanan: l.detail_reservasi.count() for l in layanan_items}
+                return render_template(
+                    "admin/layanan.html",
+                    layanan_items=layanan_items,
+                    jumlah_pakai=jumlah_pakai,
+                    edit_item=layanan,
+                    form_data={
+                        "nama_layanan": nama_layanan,
+                        "deskripsi": deskripsi,
+                        "durasi_menit": durasi_raw,
+                        "harga": harga_raw,
+                        "aktif": aktif,
+                    },
+                )
+            hapus_foto_lama(current_app.config["LAYANAN_UPLOAD_FOLDER"], layanan.foto)
+            layanan.foto = foto_baru
+        elif hapus_foto and layanan.foto:
+            hapus_foto_lama(current_app.config["LAYANAN_UPLOAD_FOLDER"], layanan.foto)
+            layanan.foto = None
 
         layanan.nama_layanan = nama_layanan
         layanan.deskripsi = deskripsi or None
@@ -438,6 +611,7 @@ def layanan_hapus(id_layanan):
         return redirect(url_for("admin.layanan_list"))
 
     nama = layanan.nama_layanan
+    hapus_foto_lama(current_app.config["LAYANAN_UPLOAD_FOLDER"], layanan.foto)
     db.session.delete(layanan)
     db.session.commit()
     flash(f"Layanan '{nama}' berhasil dihapus.", "success")
@@ -741,3 +915,140 @@ def laporan_csv():
         mimetype="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+# ---------- Kelola Kode Promo ----------
+@admin_bp.route("/promo")
+@roles_required("admin")
+def promo_list():
+    promo_items = Promo.query.order_by(Promo.id_promo.desc()).all()
+    return render_template(
+        "admin/promo.html",
+        promo_items=promo_items,
+        edit_item=None,
+        form_data={"tipe": "persen", "min_transaksi": 0, "aktif": True},
+    )
+
+
+@admin_bp.route("/promo/tambah", methods=["POST"])
+@roles_required("admin")
+def promo_tambah():
+    kode = request.form.get("kode", "").strip().upper().replace(" ", "")
+    deskripsi = request.form.get("deskripsi", "").strip()
+    tipe = request.form.get("tipe", "persen").strip().lower()
+    nilai = _parse_harga(request.form.get("nilai", ""))
+    min_transaksi = _parse_harga(request.form.get("min_transaksi", "0")) or Decimal("0.00")
+    kuota_raw = request.form.get("kuota", "").strip()
+    berlaku_raw = request.form.get("berlaku_sampai", "").strip()
+    aktif = request.form.get("aktif") == "on"
+
+    if not kode or tipe not in ("persen", "nominal") or nilai is None or nilai <= 0:
+        flash("Isi kode promo, tipe, dan nilai diskon (> 0) yang valid.", "danger")
+        return redirect(url_for("admin.promo_list"))
+    if tipe == "persen" and nilai > 100:
+        flash("Diskon persen maksimal 100%.", "danger")
+        return redirect(url_for("admin.promo_list"))
+    if Promo.query.filter_by(kode=kode).first():
+        flash(f"Kode promo '{kode}' sudah terdaftar.", "warning")
+        return redirect(url_for("admin.promo_list"))
+
+    kuota = int(kuota_raw) if kuota_raw.isdigit() and int(kuota_raw) > 0 else None
+    berlaku_sampai = None
+    if berlaku_raw:
+        try:
+            berlaku_sampai = date.fromisoformat(berlaku_raw)
+        except ValueError:
+            flash("Format tanggal berlaku tidak valid.", "danger")
+            return redirect(url_for("admin.promo_list"))
+
+    db.session.add(
+        Promo(
+            kode=kode[:30],
+            deskripsi=deskripsi[:150] or None,
+            tipe=tipe,
+            nilai=nilai,
+            min_transaksi=min_transaksi,
+            kuota=kuota,
+            berlaku_sampai=berlaku_sampai,
+            aktif=aktif,
+        )
+    )
+    db.session.commit()
+    flash(f"Promo '{kode}' berhasil ditambahkan.", "success")
+    return redirect(url_for("admin.promo_list"))
+
+
+@admin_bp.route("/promo/<int:id_promo>/edit", methods=["GET", "POST"])
+@roles_required("admin")
+def promo_edit(id_promo):
+    promo = db.get_or_404(Promo, id_promo)
+    if request.method == "POST":
+        kode = request.form.get("kode", "").strip().upper().replace(" ", "")
+        deskripsi = request.form.get("deskripsi", "").strip()
+        tipe = request.form.get("tipe", "persen").strip().lower()
+        nilai = _parse_harga(request.form.get("nilai", ""))
+        min_transaksi = _parse_harga(request.form.get("min_transaksi", "0")) or Decimal("0.00")
+        kuota_raw = request.form.get("kuota", "").strip()
+        berlaku_raw = request.form.get("berlaku_sampai", "").strip()
+        aktif = request.form.get("aktif") == "on"
+
+        if not kode or tipe not in ("persen", "nominal") or nilai is None or nilai <= 0:
+            flash("Data promo tidak valid.", "danger")
+            return redirect(url_for("admin.promo_edit", id_promo=id_promo))
+        if tipe == "persen" and nilai > 100:
+            flash("Diskon persen maksimal 100%.", "danger")
+            return redirect(url_for("admin.promo_edit", id_promo=id_promo))
+        dup = Promo.query.filter(Promo.kode == kode, Promo.id_promo != promo.id_promo).first()
+        if dup:
+            flash(f"Kode promo '{kode}' sudah dipakai promo lain.", "warning")
+            return redirect(url_for("admin.promo_edit", id_promo=id_promo))
+
+        promo.kode = kode[:30]
+        promo.deskripsi = deskripsi[:150] or None
+        promo.tipe = tipe
+        promo.nilai = nilai
+        promo.min_transaksi = min_transaksi
+        promo.kuota = int(kuota_raw) if kuota_raw.isdigit() and int(kuota_raw) > 0 else None
+        promo.berlaku_sampai = date.fromisoformat(berlaku_raw) if berlaku_raw else None
+        promo.aktif = aktif
+        db.session.commit()
+        flash(f"Promo '{kode}' berhasil diperbarui.", "success")
+        return redirect(url_for("admin.promo_list"))
+
+    promo_items = Promo.query.order_by(Promo.id_promo.desc()).all()
+    return render_template(
+        "admin/promo.html",
+        promo_items=promo_items,
+        edit_item=promo,
+        form_data={
+            "kode": promo.kode,
+            "deskripsi": promo.deskripsi or "",
+            "tipe": promo.tipe,
+            "nilai": int(promo.nilai),
+            "min_transaksi": int(promo.min_transaksi),
+            "kuota": promo.kuota or "",
+            "berlaku_sampai": promo.berlaku_sampai.isoformat() if promo.berlaku_sampai else "",
+            "aktif": promo.aktif,
+        },
+    )
+
+
+@admin_bp.route("/promo/<int:id_promo>/toggle", methods=["POST"])
+@roles_required("admin")
+def promo_toggle(id_promo):
+    promo = db.get_or_404(Promo, id_promo)
+    promo.aktif = not promo.aktif
+    db.session.commit()
+    flash(f"Promo '{promo.kode}' {'diaktifkan' if promo.aktif else 'dinonaktifkan'}.", "info")
+    return redirect(url_for("admin.promo_list"))
+
+
+@admin_bp.route("/promo/<int:id_promo>/hapus", methods=["POST"])
+@roles_required("admin")
+def promo_hapus(id_promo):
+    promo = db.get_or_404(Promo, id_promo)
+    kode = promo.kode
+    db.session.delete(promo)
+    db.session.commit()
+    flash(f"Promo '{kode}' berhasil dihapus.", "success")
+    return redirect(url_for("admin.promo_list"))

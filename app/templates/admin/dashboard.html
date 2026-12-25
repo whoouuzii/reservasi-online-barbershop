@@ -14,9 +14,11 @@
   <li class="nav-item"><a class="nav-link active bg-dark py-1 px-3" href="{{ url_for('admin.dashboard') }}">Ringkasan</a></li>
   <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.barber_list') }}">Barber</a></li>
   <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.layanan_list') }}">Layanan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.promo_list') }}">Promo</a></li>
   <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.ulasan_list') }}">Ulasan</a></li>
   <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.staf_list') }}">Akun Staf</a></li>
   <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.laporan') }}">Laporan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('presensi.halaman_presensi') }}">Presensi</a></li>
 </ul>
 
 <div class="row g-3 mb-4">
@@ -32,7 +34,7 @@
   <div class="col-md-6 col-lg-3">
     <div class="card border-0 shadow-sm h-100">
       <div class="card-body">
-        <div class="small text-muted">Perlu Verifikasi Kasir</div>
+        <div class="small text-muted">Menunggu Pembayaran</div>
         <div class="fs-4 fw-bold text-warning">{{ stats.perlu_verifikasi }}</div>
         <a href="{{ url_for('kasir.dashboard', status='perlu_verifikasi') }}" class="small text-decoration-none">Lihat antrean</a>
       </div>
@@ -53,6 +55,33 @@
         <div class="small text-muted">Rating & Ulasan Tampil</div>
         <div class="fs-4 fw-bold text-dark">{{ stats.rata_rating }} / 5</div>
         <div class="small text-muted">{{ stats.ulasan_tampil }}/{{ stats.ulasan_total }} ulasan • {{ stats.total_staf }} staf</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header fw-semibold">Pendapatan 14 Hari Terakhir (Lunas)</div>
+      <div class="card-body">
+        <canvas id="chartRevenue" height="190"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-header fw-semibold">Layanan Terlaris</div>
+      <div class="card-body d-flex align-items-center justify-content-center">
+        <canvas id="chartServices" height="210"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-header fw-semibold">Reservasi per Kapster</div>
+      <div class="card-body">
+        <canvas id="chartBarbers" height="210"></canvas>
       </div>
     </div>
   </div>
@@ -104,4 +133,78 @@
     </table>
   </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+  const brass = "#c9a45c";
+  const burgundy = "#8c2d2d";
+  const mutedText = "#a09b92";
+  const gridColor = "#2a2a2a";
+
+  const revLabels = {{ chart_rev_labels|tojson }};
+  const revValues = {{ chart_rev_values|tojson }};
+  const svcLabels = {{ chart_svc_labels|tojson }};
+  const svcValues = {{ chart_svc_values|tojson }};
+  const barberLabels = {{ chart_barber_labels|tojson }};
+  const barberValues = {{ chart_barber_values|tojson }};
+
+  new Chart(document.getElementById("chartRevenue"), {
+    type: "bar",
+    data: {
+      labels: revLabels,
+      datasets: [{
+        label: "Pendapatan (Rp)",
+        data: revValues,
+        backgroundColor: brass,
+        borderRadius: 4,
+      }],
+    },
+    options: {
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: mutedText }, grid: { display: false } },
+        y: { ticks: { color: mutedText }, grid: { color: gridColor } },
+      },
+    },
+  });
+
+  new Chart(document.getElementById("chartServices"), {
+    type: "doughnut",
+    data: {
+      labels: svcLabels.length ? svcLabels : ["Belum ada"],
+      datasets: [{
+        data: svcValues.length ? svcValues : [1],
+        backgroundColor: [brass, "#8f7541", burgundy, "#5a554c", "#3a3a3a"],
+        borderColor: "#181818",
+        borderWidth: 2,
+      }],
+    },
+    options: {
+      plugins: { legend: { position: "bottom", labels: { color: mutedText, boxWidth: 10, font: { size: 11 } } } },
+    },
+  });
+
+  new Chart(document.getElementById("chartBarbers"), {
+    type: "bar",
+    data: {
+      labels: barberLabels,
+      datasets: [{
+        label: "Reservasi",
+        data: barberValues,
+        backgroundColor: burgundy,
+        borderRadius: 4,
+      }],
+    },
+    options: {
+      indexAxis: "y",
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: mutedText, precision: 0 }, grid: { color: gridColor } },
+        y: { ticks: { color: mutedText }, grid: { display: false } },
+      },
+    },
+  });
+</script>
 {% endblock %}

@@ -6,6 +6,7 @@ from flask import (
     Blueprint,
     current_app,
     flash,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -22,16 +23,19 @@ from app.models import (
     db,
     utc_now,
 )
+from app.routes.payment import get_midtrans_method_map
 from app.utils.auth import roles_required
 from app.utils.helpers import (
-    JAM_OPERASIONAL,
-    PROMO_CODES,
     STATUS_PEMBAYARAN_BADGE,
     STATUS_RESERVASI_BADGE,
     allowed_file,
+    auto_expire_reservasi,
     cek_ketersediaan_jadwal,
+    generate_jam_operasional,
     generate_kode_booking,
+    get_promo_dict,
     hitung_diskon,
+    increment_promo_usage,
 )
 
 pelanggan_bp = Blueprint("pelanggan", __name__)
@@ -55,11 +59,52 @@ def katalog():
     )
 
 
+@pelanggan_bp.route("/api/slot-tersedia")
+def api_slot_tersedia():
+    """API daftar slot jam (tersedia / sudah terisi) untuk kapster & tanggal tertentu."""
+    auto_expire_reservasi()
+    jam_list = generate_jam_operasional()
+    barber_raw = request.args.get("id_barber", "").strip()
+    tanggal_str = request.args.get("tanggal", "").strip()
+    durasi_raw = request.args.get("durasi", "30").strip()
+    exclude_raw = request.args.get("exclude", "").strip()
+
+    try:
+        durasi = max(15, int(durasi_raw))
+    except ValueError:
+        durasi = 30
+    exclude_id = int(exclude_raw) if exclude_raw.isdigit() else None
+
+    if not barber_raw.isdigit() or not tanggal_str:
+        return jsonify({"slots": [{"jam": j, "tersedia": True, "alasan": ""} for j in jam_list]})
+
+    try:
+        id_barber = int(barber_raw)
+        tanggal = date.fromisoformat(tanggal_str)
+    except ValueError:
+        return jsonify({"slots": []})
+
+    now = datetime.now()
+    slots = []
+    for j in jam_list:
+        jam_obj = datetime.strptime(j, "%H:%M").time()
+        if datetime.combine(tanggal, jam_obj) < now:
+            slots.append({"jam": j, "tersedia": False, "alasan": "Lewat"})
+            continue
+        tersedia, _ = cek_ketersediaan_jadwal(
+            id_barber, tanggal, jam_obj, durasi_menit=durasi, exclude_reservasi_id=exclude_id
+        )
+        slots.append({"jam": j, "tersedia": tersedia, "alasan": "Terisi" if not tersedia else ""})
+    return jsonify({"slots": slots})
+
+
 @pelanggan_bp.route("/reservasi/buat", methods=["GET", "POST"])
 @roles_required("pelanggan")
 def buat_reservasi():
+    auto_expire_reservasi()
     layanan_list = Layanan.query.filter_by(aktif=True).order_by(Layanan.id_layanan.asc()).all()
     barber_list = Barber.query.filter_by(aktif=True).order_by(Barber.id_barber.asc()).all()
+    jam_list = generate_jam_operasional()
     today_iso = date.today().isoformat()
 
     if request.method == "POST":
@@ -92,7 +137,7 @@ def buat_reservasi():
                 "pelanggan/reservasi_form.html",
                 layanan_list=layanan_list,
                 barber_list=barber_list,
-                jam_list=JAM_OPERASIONAL,
+                jam_list=jam_list,
                 today_iso=today_iso,
                 form_data=form_data,
             )
@@ -106,7 +151,7 @@ def buat_reservasi():
                 "pelanggan/reservasi_form.html",
                 layanan_list=layanan_list,
                 barber_list=barber_list,
-                jam_list=JAM_OPERASIONAL,
+                jam_list=jam_list,
                 today_iso=today_iso,
                 form_data=form_data,
             )
@@ -121,14 +166,14 @@ def buat_reservasi():
                 "pelanggan/reservasi_form.html",
                 layanan_list=layanan_list,
                 barber_list=barber_list,
-                jam_list=JAM_OPERASIONAL,
+                jam_list=jam_list,
                 today_iso=today_iso,
                 form_data=form_data,
             )
 
         try:
             tanggal = date.fromisoformat(tanggal_str)
-            if jam_str not in JAM_OPERASIONAL:
+            if jam_str not in jam_list:
                 raise ValueError("Jam di luar operasional")
             jam = datetime.strptime(jam_str, "%H:%M").time()
         except ValueError:
@@ -137,7 +182,7 @@ def buat_reservasi():
                 "pelanggan/reservasi_form.html",
                 layanan_list=layanan_list,
                 barber_list=barber_list,
-                jam_list=JAM_OPERASIONAL,
+                jam_list=jam_list,
                 today_iso=today_iso,
                 form_data=form_data,
             )
@@ -148,7 +193,7 @@ def buat_reservasi():
                 "pelanggan/reservasi_form.html",
                 layanan_list=layanan_list,
                 barber_list=barber_list,
-                jam_list=JAM_OPERASIONAL,
+                jam_list=jam_list,
                 today_iso=today_iso,
                 form_data=form_data,
             )
@@ -166,7 +211,7 @@ def buat_reservasi():
                 "pelanggan/reservasi_form.html",
                 layanan_list=layanan_list,
                 barber_list=barber_list,
-                jam_list=JAM_OPERASIONAL,
+                jam_list=jam_list,
                 today_iso=today_iso,
                 form_data=form_data,
             )
@@ -209,7 +254,7 @@ def buat_reservasi():
         "pelanggan/reservasi_form.html",
         layanan_list=layanan_list,
         barber_list=barber_list,
-        jam_list=JAM_OPERASIONAL,
+        jam_list=jam_list,
         today_iso=today_iso,
         form_data={
             "layanan_ids": selected_layanan,
@@ -221,9 +266,111 @@ def buat_reservasi():
     )
 
 
+@pelanggan_bp.route("/reservasi/<int:id_reservasi>/reschedule", methods=["GET", "POST"])
+@roles_required("pelanggan")
+def reschedule_reservasi(id_reservasi):
+    reservasi = Reservasi.query.filter_by(
+        id_reservasi=id_reservasi, id_pelanggan=session["user_id"]
+    ).first_or_404()
+
+    if reservasi.status_reservasi not in ("menunggu", "terkonfirmasi"):
+        flash("Hanya reservasi berstatus Menunggu atau Terkonfirmasi yang bisa diubah jadwalnya.", "warning")
+        return redirect(url_for("pelanggan.riwayat"))
+
+    jam_list = generate_jam_operasional()
+    barber_list = Barber.query.filter_by(aktif=True).order_by(Barber.id_barber.asc()).all()
+    today_iso = date.today().isoformat()
+    total_durasi = sum(d.layanan.durasi_menit for d in reservasi.details if d.layanan) or 30
+
+    if request.method == "POST":
+        barber_raw = request.form.get("id_barber", str(reservasi.id_barber)).strip()
+        tanggal_str = request.form.get("tanggal_reservasi", "").strip()
+        jam_str = request.form.get("jam_reservasi", "").strip()
+
+        try:
+            barber = Barber.query.filter_by(id_barber=int(barber_raw), aktif=True).first()
+        except ValueError:
+            barber = None
+        if not barber:
+            flash("Pilih kapster yang valid.", "danger")
+            return render_template(
+                "pelanggan/reschedule.html",
+                reservasi=reservasi,
+                barber_list=barber_list,
+                jam_list=jam_list,
+                today_iso=today_iso,
+                total_durasi=total_durasi,
+            )
+
+        try:
+            tanggal = date.fromisoformat(tanggal_str)
+            if jam_str not in jam_list:
+                raise ValueError("Jam di luar operasional")
+            jam = datetime.strptime(jam_str, "%H:%M").time()
+        except ValueError:
+            flash("Tanggal atau jam baru tidak valid.", "danger")
+            return render_template(
+                "pelanggan/reschedule.html",
+                reservasi=reservasi,
+                barber_list=barber_list,
+                jam_list=jam_list,
+                today_iso=today_iso,
+                total_durasi=total_durasi,
+            )
+
+        if datetime.combine(tanggal, jam) < datetime.now():
+            flash("Jadwal baru tidak boleh berada di masa lalu.", "danger")
+            return render_template(
+                "pelanggan/reschedule.html",
+                reservasi=reservasi,
+                barber_list=barber_list,
+                jam_list=jam_list,
+                today_iso=today_iso,
+                total_durasi=total_durasi,
+            )
+
+        tersedia, pesan_bentrok = cek_ketersediaan_jadwal(
+            barber.id_barber,
+            tanggal,
+            jam,
+            durasi_menit=total_durasi,
+            exclude_reservasi_id=reservasi.id_reservasi,
+        )
+        if not tersedia:
+            flash(pesan_bentrok, "warning")
+            return render_template(
+                "pelanggan/reschedule.html",
+                reservasi=reservasi,
+                barber_list=barber_list,
+                jam_list=jam_list,
+                today_iso=today_iso,
+                total_durasi=total_durasi,
+            )
+
+        reservasi.id_barber = barber.id_barber
+        reservasi.tanggal_reservasi = tanggal
+        reservasi.jam_reservasi = jam
+        db.session.commit()
+        flash(
+            f"Jadwal {reservasi.kode_booking} berhasil dipindahkan ke {tanggal.strftime('%d-%m-%Y')} pukul {jam.strftime('%H:%M')} WIB.",
+            "success",
+        )
+        return redirect(url_for("pelanggan.riwayat"))
+
+    return render_template(
+        "pelanggan/reschedule.html",
+        reservasi=reservasi,
+        barber_list=barber_list,
+        jam_list=jam_list,
+        today_iso=today_iso,
+        total_durasi=total_durasi,
+    )
+
+
 @pelanggan_bp.route("/riwayat")
 @roles_required("pelanggan")
 def riwayat():
+    auto_expire_reservasi()
     status_filter = request.args.get("status", "semua").strip().lower()
     valid_statuses = set(STATUS_RESERVASI_BADGE.keys())
 
@@ -240,6 +387,7 @@ def riwayat():
         status_filter=status_filter,
         res_badges=STATUS_RESERVASI_BADGE,
         pay_badges=STATUS_PEMBAYARAN_BADGE,
+        mt_methods=get_midtrans_method_map(),
     )
 
 
@@ -255,6 +403,14 @@ def pembayaran(id_reservasi):
         return redirect(url_for("pelanggan.riwayat"))
 
     if reservasi.pembayaran and reservasi.pembayaran.status_pembayaran != "ditolak":
+        if (
+            reservasi.pembayaran.status_pembayaran == "menunggu_verifikasi"
+            and reservasi.pembayaran.bukti_bayar
+            and reservasi.pembayaran.bukti_bayar.startswith("MT-")
+        ):
+            return redirect(
+                url_for("payment.detail_midtrans", id_reservasi=reservasi.id_reservasi)
+            )
         if (
             reservasi.pembayaran.status_pembayaran == "menunggu_verifikasi"
             and reservasi.pembayaran.metode_pembayaran in ("qris", "transfer")
@@ -279,7 +435,7 @@ def pembayaran(id_reservasi):
             return render_template(
                 "pelanggan/pembayaran.html",
                 reservasi=reservasi,
-                promo_list=PROMO_CODES,
+                promo_list=get_promo_dict(aktif_saja=True),
                 form_data=form_data,
             )
 
@@ -290,7 +446,7 @@ def pembayaran(id_reservasi):
             return render_template(
                 "pelanggan/pembayaran.html",
                 reservasi=reservasi,
-                promo_list=PROMO_CODES,
+                promo_list=get_promo_dict(aktif_saja=True),
                 form_data=form_data,
             )
 
@@ -303,7 +459,7 @@ def pembayaran(id_reservasi):
                 return render_template(
                     "pelanggan/pembayaran.html",
                     reservasi=reservasi,
-                    promo_list=PROMO_CODES,
+                    promo_list=get_promo_dict(aktif_saja=True),
                     form_data=form_data,
                 )
 
@@ -346,7 +502,7 @@ def pembayaran(id_reservasi):
             return render_template(
                 "pelanggan/pembayaran.html",
                 reservasi=reservasi,
-                promo_list=PROMO_CODES,
+                promo_list=get_promo_dict(aktif_saja=True),
                 form_data=form_data,
             )
 
@@ -358,7 +514,7 @@ def pembayaran(id_reservasi):
                 return render_template(
                     "pelanggan/pembayaran.html",
                     reservasi=reservasi,
-                    promo_list=PROMO_CODES,
+                    promo_list=get_promo_dict(aktif_saja=True),
                     form_data=form_data,
                 )
 
@@ -395,6 +551,7 @@ def pembayaran(id_reservasi):
             )
             db.session.add(pay)
 
+        increment_promo_usage(kode_valid)
         db.session.commit()
         if metode == "tunai":
             flash("Pilihan bayar tunai dicatat. Silakan bayar langsung di kasir.", "success")
@@ -413,7 +570,7 @@ def pembayaran(id_reservasi):
     return render_template(
         "pelanggan/pembayaran.html",
         reservasi=reservasi,
-        promo_list=PROMO_CODES,
+        promo_list=get_promo_dict(aktif_saja=True),
         form_data=form_data,
     )
 
@@ -447,7 +604,7 @@ def gateway_simulasi(id_reservasi):
                 reservasi.status_reservasi = "terkonfirmasi"
             db.session.commit()
             flash(
-                "Simulasi pembayaran berhasil! Status menjadi Lunas dan reservasi Terkonfirmasi.",
+                "Pembayaran berhasil! Silakan datang tepat waktu.",
                 "success",
             )
             return redirect(url_for("pelanggan.riwayat", status="terkonfirmasi"))

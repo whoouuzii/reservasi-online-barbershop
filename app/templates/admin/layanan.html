@@ -24,6 +24,7 @@
       <div class="card-body">
         <form
           method="POST"
+          enctype="multipart/form-data"
           action="{% if edit_item %}{{ url_for('admin.layanan_edit', id_layanan=edit_item.id_layanan) }}{% else %}{{ url_for('admin.layanan_tambah') }}{% endif %}"
         >
           <div class="mb-3">
@@ -43,6 +44,22 @@
               <label for="harga" class="form-label small fw-semibold">Harga (Rp)</label>
               <input type="number" class="form-control form-control-sm" id="harga" name="harga" min="0" step="1" value="{{ form_data.get('harga', '') }}" placeholder="35000" required>
             </div>
+          </div>
+          <div class="mb-3">
+            <label for="foto" class="form-label small fw-semibold">Gambar Layanan (PNG/JPG/WEBP)</label>
+            <input type="file" class="form-control form-control-sm" id="foto" name="foto" accept=".png,.jpg,.jpeg,.webp">
+            <div class="form-text">Jika dikosongkan, otomatis memakai foto barbershop bawaan yang sesuai.</div>
+            {% if edit_item %}
+              <div class="d-flex align-items-center gap-2 mt-2">
+                <img src="{{ layanan_image_url(edit_item) }}" alt="{{ edit_item.nama_layanan }}" class="thumb-layanan">
+                {% if edit_item.foto %}
+                  <div class="form-check mb-0">
+                    <input class="form-check-input" type="checkbox" id="hapus_foto" name="hapus_foto">
+                    <label class="form-check-label small text-danger" for="hapus_foto">Gunakan gambar bawaan</label>
+                  </div>
+                {% endif %}
+              </div>
+            {% endif %}
           </div>
           <div class="form-check mb-3">
             <input class="form-check-input" type="checkbox" id="aktif" name="aktif" {% if form_data.get('aktif') %}checked{% endif %}>
@@ -80,8 +97,13 @@
               {% set total_pakai = jumlah_pakai.get(l.id_layanan, 0) %}
               <tr>
                 <td>
-                  <div class="fw-semibold">{{ l.nama_layanan }}</div>
-                  <div class="text-muted">{{ l.deskripsi or '-' }}</div>
+                  <div class="d-flex align-items-center gap-2">
+                    <img src="{{ layanan_image_url(l) }}" alt="{{ l.nama_layanan }}" class="thumb-layanan flex-shrink-0">
+                    <div>
+                      <div class="fw-semibold">{{ l.nama_layanan }}</div>
+                      <div class="text-muted">{{ l.deskripsi or '-' }}</div>
+                    </div>
+                  </div>
                 </td>
                 <td>{{ l.durasi_menit }} mnt</td>
                 <td class="fw-semibold">{{ l.harga|rupiah }}</td>

@@ -67,18 +67,51 @@
           {% endif %}
 
           {% if r.pembayaran %}
-            <div class="bg-light rounded p-2 mb-2 small d-flex flex-wrap justify-content-between gap-2">
+            {% set metode_asli = mt_methods.get(r.pembayaran.bukti_bayar, r.pembayaran.metode_pembayaran) if r.pembayaran.bukti_bayar else r.pembayaran.metode_pembayaran %}
+            {% set is_mt = r.pembayaran.bukti_bayar and r.pembayaran.bukti_bayar.startswith('MT-') %}
+            {% if metode_asli == 'qris' %}
+              {% set btn_kode_label = "Lihat Kode Pembayaran (QR)" %}
+            {% elif metode_asli == 'ewallet' %}
+              {% set btn_kode_label = "Lihat Pembayaran E-Wallet" %}
+            {% else %}
+              {% set btn_kode_label = "Lihat Nomor Pembayaran" %}
+            {% endif %}
+
+            <div class="bg-light rounded p-2 mb-2 small d-flex flex-wrap justify-content-between align-items-center gap-2">
               <div>
-                Metode: <strong>{{ r.pembayaran.metode_pembayaran|upper }}</strong>
+                Metode: <strong>{{ 'E-WALLET' if metode_asli == 'ewallet' else metode_asli|upper }}</strong>
                 {% if r.pembayaran.kode_promo %}
                   • Promo: <span class="badge bg-success-subtle text-success border">{{ r.pembayaran.kode_promo }}</span>
                   (-{{ r.pembayaran.nominal_diskon|rupiah }})
                 {% endif %}
-                • Dibayar: <strong>{{ r.pembayaran.jumlah_bayar|rupiah }}</strong>
+                •
+                {% if r.pembayaran.status_pembayaran == 'lunas' %}
+                  Dibayar: <strong>{{ r.pembayaran.jumlah_bayar|rupiah }}</strong>
+                {% else %}
+                  Tagihan: <strong>{{ r.pembayaran.jumlah_bayar|rupiah }}</strong>
+                {% endif %}
               </div>
               {% if r.pembayaran.bukti_bayar %}
                 {% if r.pembayaran.bukti_bayar.startswith('SIM-PG-') %}
                   <span class="text-muted">Ref Gateway: <code>{{ r.pembayaran.bukti_bayar }}</code></span>
+                {% elif is_mt %}
+                  <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="text-muted">Order: <code>{{ r.pembayaran.bukti_bayar }}</code></span>
+                    {% if r.pembayaran.status_pembayaran == 'menunggu_verifikasi' and r.status_reservasi != 'dibatalkan' %}
+                      <a
+                        href="{{ url_for('payment.detail_midtrans', id_reservasi=r.id_reservasi) }}"
+                        class="btn btn-primary btn-sm py-0 px-2"
+                      >
+                        {{ btn_kode_label }}
+                      </a>
+                      <form method="POST" action="{{ url_for('payment.cek_status_midtrans', id_reservasi=r.id_reservasi) }}" class="d-inline">
+                        <button type="submit" class="btn btn-outline-success btn-sm py-0 px-2">Cek Status</button>
+                      </form>
+                      <form method="POST" action="{{ url_for('payment.batal_sesi_midtrans', id_reservasi=r.id_reservasi) }}" class="d-inline">
+                        <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2">Ganti Metode</button>
+                      </form>
+                    {% endif %}
+                  </div>
                 {% else %}
                   <a
                     href="{{ url_for('static', filename='uploads/bukti_pembayaran/' ~ r.pembayaran.bukti_bayar) }}"
@@ -93,10 +126,56 @@
                   href="{{ url_for('pelanggan.gateway_simulasi', id_reservasi=r.id_reservasi) }}"
                   class="btn btn-outline-primary btn-sm py-0 px-2"
                 >
-                  Lanjutkan Gateway
+                  {{ btn_kode_label }}
                 </a>
+              {% elif r.pembayaran.status_pembayaran == 'menunggu_verifikasi' and r.pembayaran.metode_pembayaran == 'tunai' %}
+                <span class="text-muted">Bayar tunai di kasir saat kedatangan</span>
               {% endif %}
             </div>
+
+            {% if r.pembayaran.status_pembayaran == 'menunggu_verifikasi' and r.status_reservasi != 'dibatalkan' %}
+              <div class="alert alert-warning py-2 px-3 mb-2 small d-flex align-items-center justify-content-between flex-wrap gap-2">
+                <div class="d-flex align-items-center gap-2">
+                  <span class="rounded-circle bg-warning border border-dark-subtle d-inline-block flex-shrink-0" style="width: 9px; height: 9px;"></span>
+                  <span>
+                    <strong>Menunggu Pembayaran.</strong>
+                    {% if is_mt %}
+                      Silakan selesaikan melalui <strong>{{ btn_kode_label }}</strong>.
+                    {% elif r.pembayaran.metode_pembayaran == 'tunai' %}
+                      Silakan bayar langsung di kasir saat kedatangan.
+                    {% else %}
+                      Silakan selesaikan pembayaran Anda.
+                    {% endif %}
+                  </span>
+                </div>
+              </div>
+            {% elif r.pembayaran.status_pembayaran == 'lunas' %}
+              {% if r.status_reservasi in ('menunggu', 'terkonfirmasi') %}
+                <div class="alert alert-success py-2 px-3 mb-2 small d-flex align-items-center justify-content-between flex-wrap gap-2">
+                  <div class="d-flex align-items-center gap-2">
+                    <span class="rounded-circle bg-success d-inline-block flex-shrink-0" style="width: 10px; height: 10px;"></span>
+                    <span><strong>Pembayaran berhasil</strong>, silakan datang tepat waktu.</span>
+                  </div>
+                  <span class="badge bg-success-subtle text-success border border-success-subtle d-inline-flex align-items-center gap-1">
+                    <span class="rounded-circle bg-success d-inline-block" style="width: 7px; height: 7px;"></span>
+                    Belum Hadir
+                  </span>
+                </div>
+              {% elif r.status_reservasi == 'diproses' %}
+                <div class="alert alert-primary py-2 px-3 mb-2 small d-flex align-items-center gap-2">
+                  <span class="rounded-circle bg-primary d-inline-block flex-shrink-0" style="width: 10px; height: 10px;"></span>
+                  <span><strong>Pembayaran berhasil</strong> — Anda sedang dilayani oleh barber.</span>
+                </div>
+              {% elif r.status_reservasi == 'selesai' %}
+                <div class="alert alert-success py-2 px-3 mb-2 small d-flex align-items-center justify-content-between flex-wrap gap-2">
+                  <div class="d-flex align-items-center gap-2">
+                    <span class="rounded-circle bg-success d-inline-block flex-shrink-0" style="width: 10px; height: 10px;"></span>
+                    <span><strong>Pembayaran berhasil</strong> — Layanan telah selesai. Terima kasih!</span>
+                  </div>
+                  <span class="badge bg-success">Selesai</span>
+                </div>
+              {% endif %}
+            {% endif %}
           {% endif %}
 
           {% if r.ulasan %}
@@ -123,6 +202,12 @@
               {% endif %}
 
               {% if r.status_reservasi in ('menunggu', 'terkonfirmasi') %}
+                <a
+                  href="{{ url_for('pelanggan.reschedule_reservasi', id_reservasi=r.id_reservasi) }}"
+                  class="btn btn-outline-gold btn-sm"
+                >
+                  Ubah Jadwal
+                </a>
                 <button
                   type="button"
                   class="btn btn-outline-danger btn-sm"

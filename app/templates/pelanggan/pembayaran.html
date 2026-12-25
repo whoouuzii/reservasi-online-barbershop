@@ -2,6 +2,22 @@
 {% block title %}Pembayaran - Reservasi Online Barbershop{% endblock %}
 
 {% block content %}
+<style>
+  .metode-card {
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .metode-card:hover {
+    border-color: #198754 !important;
+    background-color: #f8fdf9;
+  }
+  .metode-card.is-selected {
+    border-color: #198754 !important;
+    background-color: #f1fbf5;
+    box-shadow: 0 0 0 0.2rem rgba(25, 135, 84, 0.14);
+  }
+</style>
+
 <div class="row justify-content-center">
   <div class="col-lg-7">
     <div class="card shadow-sm border-0">
@@ -51,15 +67,45 @@
 
         <form id="formPembayaran" method="POST" enctype="multipart/form-data" data-subtotal="{{ reservasi.total_harga|int }}">
           <div class="mb-3">
-            <label for="metode_pembayaran" class="form-label fw-semibold">Metode Pembayaran</label>
-            <select class="form-select" id="metode_pembayaran" name="metode_pembayaran" required>
-              <option value="qris" {% if form_data.get('metode_pembayaran') == 'qris' %}selected{% endif %}>QRIS</option>
-              <option value="transfer" {% if form_data.get('metode_pembayaran') == 'transfer' %}selected{% endif %}>Transfer Bank / Virtual Account</option>
-              <option value="tunai" {% if form_data.get('metode_pembayaran') == 'tunai' %}selected{% endif %}>Tunai (Bayar di Kasir)</option>
-            </select>
+            <label class="form-label fw-semibold d-block mb-2">Metode Pembayaran</label>
+            <div class="d-flex flex-column gap-2" id="metodeGroup">
+              {% set metode_aktif = form_data.get('metode_pembayaran', 'qris') %}
+
+              <label class="border rounded-3 p-3 d-flex align-items-center gap-3 metode-card {% if metode_aktif == 'qris' %}is-selected{% endif %}">
+                <input class="form-check-input mt-0" type="radio" name="metode_pembayaran" value="qris" {% if metode_aktif == 'qris' %}checked{% endif %}>
+                <div>
+                  <div class="fw-semibold">QRIS</div>
+                  <div class="small text-muted">Pembayaran QR instan</div>
+                </div>
+              </label>
+
+              <label class="border rounded-3 p-3 d-flex align-items-center gap-3 metode-card {% if metode_aktif == 'ewallet' %}is-selected{% endif %}">
+                <input class="form-check-input mt-0" type="radio" name="metode_pembayaran" value="ewallet" {% if metode_aktif == 'ewallet' %}checked{% endif %}>
+                <div>
+                  <div class="fw-semibold">E-Wallet</div>
+                  <div class="small text-muted">Dompet digital (GoPay, ShopeePay, dll.)</div>
+                </div>
+              </label>
+
+              <label class="border rounded-3 p-3 d-flex align-items-center gap-3 metode-card {% if metode_aktif == 'transfer' %}is-selected{% endif %}">
+                <input class="form-check-input mt-0" type="radio" name="metode_pembayaran" value="transfer" {% if metode_aktif == 'transfer' %}checked{% endif %}>
+                <div>
+                  <div class="fw-semibold">Transfer</div>
+                  <div class="small text-muted">Transfer Bank / Virtual Account</div>
+                </div>
+              </label>
+
+              <label class="border rounded-3 p-3 d-flex align-items-center gap-3 metode-card {% if metode_aktif == 'tunai' %}is-selected{% endif %}">
+                <input class="form-check-input mt-0" type="radio" name="metode_pembayaran" value="tunai" {% if metode_aktif == 'tunai' %}checked{% endif %}>
+                <div>
+                  <div class="fw-semibold">Tunai</div>
+                  <div class="small text-muted">Bayar langsung di kasir barbershop saat kedatangan</div>
+                </div>
+              </label>
+            </div>
           </div>
 
-          <div class="mb-3">
+          <div class="mb-4">
             <label for="kode_promo" class="form-label fw-semibold">Kode Promo (opsional)</label>
             <input
               type="text"
@@ -84,75 +130,34 @@
             <div id="infoPromo" class="small mt-1"></div>
           </div>
 
-          <!-- Panel QRIS -->
-          <div id="boxQris" class="border rounded p-3 mb-3 text-center bg-white d-none">
-            <div class="d-inline-flex align-items-center gap-2 mb-2">
-              <span class="badge bg-danger">QRIS</span>
-              <span class="fw-semibold small">Barbershop Demo</span>
-            </div>
-            <div class="mb-2">
-              <svg
-                id="qrisSvg"
-                viewBox="-1 -1 27 27"
-                width="190"
-                height="190"
-                shape-rendering="crispEdges"
-                class="border rounded p-1 bg-white"
-                role="img"
-                aria-label="QRIS Simulasi"
-              ></svg>
-            </div>
-            <div class="small fw-semibold">Nominal: <span id="qrisNominal">{{ reservasi.total_harga|rupiah }}</span></div>
-            <div class="small text-muted">NMID: ID102026000000001 • <em>QR simulasi demo (tidak untuk scan asli)</em></div>
+          <div id="infoGateway" class="border rounded-3 p-3 mb-4 bg-white small text-muted">
+            Total tagihan: <strong class="text-dark" id="gatewayNominal">{{ reservasi.total_harga|rupiah }}</strong>.
+            Setelah klik <strong>Bayar</strong>, akan muncul kode QR / nomor pembayaran dan status <strong>Menunggu Pembayaran</strong>.
           </div>
 
-          <!-- Panel Transfer -->
-          <div id="boxTransfer" class="border rounded p-3 mb-3 bg-white d-none small">
-            <div class="fw-semibold mb-1">Instruksi Transfer Bank (Manual)</div>
-            <div>Bank Demo • Rekening: <strong>0000-0000-0000</strong> a.n. Barbershop Demo</div>
-            <div class="text-muted mt-1">
-              Total transfer: <strong id="transferNominal">{{ reservasi.total_harga|rupiah }}</strong>.
-              Atau gunakan tombol <strong>Payment Gateway (Simulasi)</strong> di bawah untuk Virtual Account otomatis.
-            </div>
+          <div class="mb-4 d-none" id="groupBukti">
+            <input type="file" class="form-control" id="bukti_bayar" name="bukti_bayar" accept=".png,.jpg,.jpeg,.webp">
           </div>
 
-          <!-- Panel Upload Manual -->
-          <div class="mb-4" id="groupBukti">
-            <label for="bukti_bayar" class="form-label fw-semibold">
-              Bukti Pembayaran Manual <span id="labelWajib" class="text-danger">*</span>
-            </label>
-            <input
-              type="file"
-              class="form-control"
-              id="bukti_bayar"
-              name="bukti_bayar"
-              accept=".png,.jpg,.jpeg,.webp"
-            >
-            <div class="form-text">
-              Isi jika ingin verifikasi manual oleh Kasir (PNG, JPG, JPEG, WEBP maks. 2 MB).
-              Kosongkan jika memilih tombol <strong>Payment Gateway (Simulasi)</strong>.
-            </div>
-          </div>
-
-          <div class="d-grid gap-2">
+          <div class="d-grid">
             <button
               type="submit"
-              name="aksi"
-              value="gateway"
-              id="btnGateway"
+              formaction="{{ url_for('payment.bayar_midtrans', id_reservasi=reservasi.id_reservasi) }}"
               formnovalidate
-              class="btn btn-primary"
+              id="btnBayarGateway"
+              class="btn btn-success btn-lg"
             >
-              Bayar via Payment Gateway (Simulasi)
+              Bayar
             </button>
+
             <button
               type="submit"
               name="aksi"
               value="manual"
-              id="btnManual"
-              class="btn btn-dark"
+              id="btnBayarTunai"
+              class="btn btn-dark btn-lg d-none"
             >
-              Kirim Bukti Pembayaran (Manual)
+              Konfirmasi Bayar Tunai di Kasir
             </button>
           </div>
         </form>
@@ -165,19 +170,16 @@
 {% block scripts %}
 <script>
   const subtotal = Number(document.getElementById("formPembayaran").dataset.subtotal || 0);
-  const metodeSelect = document.getElementById("metode_pembayaran");
+  const radios = document.querySelectorAll('input[name="metode_pembayaran"]');
+  const cards = document.querySelectorAll(".metode-card");
   const kodeInput = document.getElementById("kode_promo");
-  const boxQris = document.getElementById("boxQris");
-  const boxTransfer = document.getElementById("boxTransfer");
-  const groupBukti = document.getElementById("groupBukti");
-  const buktiInput = document.getElementById("bukti_bayar");
-  const btnGateway = document.getElementById("btnGateway");
-  const btnManual = document.getElementById("btnManual");
+  const infoGateway = document.getElementById("infoGateway");
+  const btnBayarGateway = document.getElementById("btnBayarGateway");
+  const btnBayarTunai = document.getElementById("btnBayarTunai");
   const barisDiskon = document.getElementById("barisDiskon");
   const teksDiskon = document.getElementById("teksDiskon");
   const teksTotalBayar = document.getElementById("teksTotalBayar");
-  const qrisNominal = document.getElementById("qrisNominal");
-  const transferNominal = document.getElementById("transferNominal");
+  const gatewayNominal = document.getElementById("gatewayNominal");
   const infoPromo = document.getElementById("infoPromo");
 
   const promoMap = {};
@@ -191,66 +193,6 @@
 
   function formatRupiah(n) {
     return "Rp" + Math.max(0, Math.round(n)).toLocaleString("id-ID");
-  }
-
-  function renderDemoQR(svgId, seedText) {
-    const svg = document.getElementById(svgId);
-    if (!svg) return;
-    const size = 25;
-    const grid = Array.from({ length: size }, () => Array(size).fill(null));
-
-    function setFinder(r0, c0) {
-      for (let r = -1; r <= 7; r++) {
-        for (let c = -1; c <= 7; c++) {
-          const rr = r0 + r, cc = c0 + c;
-          if (rr < 0 || cc < 0 || rr >= size || cc >= size) continue;
-          const inOuter = r >= 0 && r <= 6 && c >= 0 && c <= 6;
-          const onBorder = r === 0 || r === 6 || c === 0 || c === 6;
-          const inCenter = r >= 2 && r <= 4 && c >= 2 && c <= 4;
-          grid[rr][cc] = inOuter && (onBorder || inCenter) ? 1 : 0;
-        }
-      }
-    }
-
-    function setAlign(r0, c0) {
-      for (let r = 0; r < 5; r++) {
-        for (let c = 0; c < 5; c++) {
-          const onBorder = r === 0 || r === 4 || c === 0 || c === 4;
-          const isCenter = r === 2 && c === 2;
-          grid[r0 + r][c0 + c] = onBorder || isCenter ? 1 : 0;
-        }
-      }
-    }
-
-    setFinder(0, 0);
-    setFinder(0, size - 7);
-    setFinder(size - 7, 0);
-    setAlign(size - 9, size - 9);
-
-    for (let i = 8; i < size - 8; i++) {
-      if (grid[6][i] === null) grid[6][i] = i % 2 === 0 ? 1 : 0;
-      if (grid[i][6] === null) grid[i][6] = i % 2 === 0 ? 1 : 0;
-    }
-
-    let seed = 0;
-    for (let i = 0; i < seedText.length; i++) {
-      seed = (Math.imul(seed, 31) + seedText.charCodeAt(i)) >>> 0;
-    }
-    function nextBit() {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      return (seed >>> 24) & 1;
-    }
-
-    let rects = '<rect width="25" height="25" fill="#ffffff"/>';
-    for (let r = 0; r < size; r++) {
-      for (let c = 0; c < size; c++) {
-        const val = grid[r][c] === null ? nextBit() : grid[r][c];
-        if (val === 1) {
-          rects += `<rect x="${c}" y="${r}" width="1" height="1" fill="#111111"/>`;
-        }
-      }
-    }
-    svg.innerHTML = rects;
   }
 
   function updatePromoPreview() {
@@ -285,29 +227,25 @@
       barisDiskon.classList.add("d-none");
     }
     teksTotalBayar.textContent = formatRupiah(totalAkhir);
-    qrisNominal.textContent = formatRupiah(totalAkhir);
-    transferNominal.textContent = formatRupiah(totalAkhir);
+    if (gatewayNominal) gatewayNominal.textContent = formatRupiah(totalAkhir);
   }
 
   function updateMetode() {
-    const val = metodeSelect.value;
-    const isQris = val === "qris";
-    const isTransfer = val === "transfer";
+    const checked = document.querySelector('input[name="metode_pembayaran"]:checked');
+    const val = checked ? checked.value : "qris";
     const isTunai = val === "tunai";
 
-    boxQris.classList.toggle("d-none", !isQris);
-    boxTransfer.classList.toggle("d-none", !isTransfer);
-    groupBukti.classList.toggle("d-none", isTunai);
-    btnGateway.classList.toggle("d-none", isTunai);
+    cards.forEach((card) => {
+      const input = card.querySelector('input[type="radio"]');
+      card.classList.toggle("is-selected", Boolean(input && input.checked));
+    });
 
-    buktiInput.required = !isTunai;
-    btnManual.textContent = isTunai
-      ? "Konfirmasi Bayar Tunai di Kasir"
-      : "Kirim Bukti Pembayaran (Manual)";
+    if (infoGateway) infoGateway.classList.toggle("d-none", isTunai);
+    btnBayarGateway.classList.toggle("d-none", isTunai);
+    btnBayarTunai.classList.toggle("d-none", !isTunai);
   }
 
-  renderDemoQR("qrisSvg", "{{ reservasi.kode_booking }}");
-  metodeSelect.addEventListener("change", updateMetode);
+  radios.forEach((r) => r.addEventListener("change", updateMetode));
   kodeInput.addEventListener("input", updatePromoPreview);
   updateMetode();
   updatePromoPreview();

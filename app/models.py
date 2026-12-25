@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 from decimal import Decimal
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -52,6 +52,9 @@ class Admin(db.Model):
     pembayaran_diverifikasi = db.relationship(
         "Pembayaran", back_populates="verifikator", lazy="dynamic"
     )
+    presensi_list = db.relationship(
+        "Presensi", back_populates="admin", lazy="dynamic"
+    )
 
     def set_password(self, password: str) -> None:
         self.password_hash = generate_password_hash(password)
@@ -70,6 +73,7 @@ class Barber(db.Model):
     nama = db.Column(db.String(100), nullable=False)
     spesialisasi = db.Column(db.String(100), nullable=True)
     jadwal_kerja = db.Column(db.String(120), nullable=False)
+    foto = db.Column(db.String(255), nullable=True)
     aktif = db.Column(db.Boolean, default=True, nullable=False)
 
     reservasi = db.relationship("Reservasi", back_populates="barber", lazy="dynamic")
@@ -86,6 +90,7 @@ class Layanan(db.Model):
     deskripsi = db.Column(db.Text, nullable=True)
     durasi_menit = db.Column(db.Integer, nullable=False, default=30)
     harga = db.Column(db.Numeric(10, 2), nullable=False)
+    foto = db.Column(db.String(255), nullable=True)
     aktif = db.Column(db.Boolean, default=True, nullable=False)
 
     detail_reservasi = db.relationship(
@@ -238,3 +243,75 @@ class Ulasan(db.Model):
 
     reservasi = db.relationship("Reservasi", back_populates="ulasan")
     pelanggan = db.relationship("Pelanggan", back_populates="ulasan")
+
+
+class PengaturanBarber(db.Model):
+    __tablename__ = "pengaturan_barber"
+
+    id_pengaturan = db.Column(db.Integer, primary_key=True)
+    nama_barber = db.Column(db.String(100), nullable=False, default="BARBER & CO")
+    alamat = db.Column(
+        db.String(255), nullable=False, default="Jl. Sudirman No. 88, Kota Anda"
+    )
+    telepon = db.Column(db.String(30), nullable=False, default="(021) 555-0199")
+    jam_buka = db.Column(
+        db.String(100), nullable=False, default="Setiap Hari • 09:00 - 20:00 WIB"
+    )
+    jam_mulai = db.Column(db.Time, nullable=False, default=time(9, 0))
+    jam_selesai = db.Column(db.Time, nullable=False, default=time(20, 0))
+    expire_menit = db.Column(db.Integer, nullable=False, default=30)
+    foto_hero = db.Column(db.String(255), nullable=True)
+    foto_studio = db.Column(db.String(255), nullable=True)
+    latitude = db.Column(db.Numeric(10, 7), nullable=True)
+    longitude = db.Column(db.Numeric(10, 7), nullable=True)
+    radius_meter = db.Column(db.Integer, nullable=False, default=200)
+
+
+class Promo(db.Model):
+    __tablename__ = "promo"
+
+    id_promo = db.Column(db.Integer, primary_key=True)
+    kode = db.Column(db.String(30), unique=True, nullable=False, index=True)
+    deskripsi = db.Column(db.String(150), nullable=True)
+    tipe = db.Column(
+        db.Enum("persen", "nominal", name="tipe_promo_enum"),
+        nullable=False,
+        default="persen",
+    )
+    nilai = db.Column(db.Numeric(10, 2), nullable=False)
+    min_transaksi = db.Column(
+        db.Numeric(10, 2), nullable=False, default=Decimal("0.00")
+    )
+    kuota = db.Column(db.Integer, nullable=True)
+    terpakai = db.Column(db.Integer, nullable=False, default=0)
+    berlaku_sampai = db.Column(db.Date, nullable=True)
+    aktif = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class Presensi(db.Model):
+    __tablename__ = "presensi"
+    __table_args__ = (
+        db.UniqueConstraint("id_admin", "tanggal", "jenis", name="uq_presensi_harian"),
+    )
+
+    id_presensi = db.Column(db.Integer, primary_key=True)
+    id_admin = db.Column(db.Integer, db.ForeignKey("admin.id_admin"), nullable=False)
+    tanggal = db.Column(db.Date, nullable=False, index=True)
+    jenis = db.Column(
+        db.Enum("masuk", "pulang", name="jenis_presensi_enum"),
+        nullable=False,
+    )
+    waktu = db.Column(db.DateTime(timezone=True), default=utc_now, nullable=False)
+    foto = db.Column(db.String(255), nullable=False)
+    latitude = db.Column(db.Numeric(10, 7), nullable=False)
+    longitude = db.Column(db.Numeric(10, 7), nullable=False)
+    jarak_meter = db.Column(db.Float, nullable=False)
+    status_lokasi = db.Column(
+        db.Enum("valid", "di_luar_radius", name="status_lokasi_presensi_enum"),
+        nullable=False,
+        default="valid",
+    )
+    catatan = db.Column(db.String(255), nullable=True)
+
+    admin = db.relationship("Admin", back_populates="presensi_list")
