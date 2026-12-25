@@ -1,0 +1,309 @@
+{% extends "base.html" %}
+{% block title %}Panel Kasir - Reservasi Online Barbershop{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+  <div>
+    <h1 class="h3 mb-1">Panel Kasir & Antrean</h1>
+    <p class="text-muted mb-0">Verifikasi pembayaran, kelola status layanan, dan cetak struk transaksi.</p>
+  </div>
+</div>
+
+<!-- Ringkasan -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="small text-muted">Perlu Verifikasi</div>
+        <div class="fs-3 fw-bold text-warning">{{ stats.verifikasi }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="small text-muted">Reservasi Hari Ini</div>
+        <div class="fs-3 fw-bold text-dark">{{ stats.hari_ini }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="small text-muted">Sedang Diproses</div>
+        <div class="fs-3 fw-bold text-primary">{{ stats.diproses }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="small text-muted">Selesai Hari Ini</div>
+        <div class="fs-3 fw-bold text-success">{{ stats.selesai_hari_ini }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Filter Tab -->
+<ul class="nav nav-pills flex-wrap gap-1 mb-3">
+  {% set tabs = [
+    ("semua", "Semua"),
+    ("perlu_verifikasi", "Perlu Verifikasi"),
+    ("menunggu", "Menunggu"),
+    ("terkonfirmasi", "Terkonfirmasi"),
+    ("diproses", "Diproses"),
+    ("selesai", "Selesai"),
+    ("dibatalkan", "Dibatalkan")
+  ] %}
+  {% for key, label in tabs %}
+    <li class="nav-item">
+      <a
+        class="nav-link py-1 px-3 {% if status_filter == key %}active bg-dark{% else %}text-dark border bg-white{% endif %}"
+        href="{{ url_for('kasir.dashboard', status=key, q=q, tanggal=tanggal_str) }}"
+      >
+        {{ label }}
+        {% if key == 'perlu_verifikasi' and stats.verifikasi > 0 %}
+          <span class="badge bg-warning text-dark ms-1">{{ stats.verifikasi }}</span>
+        {% endif %}
+      </a>
+    </li>
+  {% endfor %}
+</ul>
+
+<!-- Form Cari & Filter Tanggal -->
+<form method="GET" action="{{ url_for('kasir.dashboard') }}" class="card border-0 shadow-sm mb-4">
+  <div class="card-body py-3">
+    <input type="hidden" name="status" value="{{ status_filter }}">
+    <div class="row g-2 align-items-end">
+      <div class="col-md-5">
+        <label for="q" class="form-label small text-muted mb-1">Cari Kode Booking / Nama Pelanggan</label>
+        <input
+          type="text"
+          class="form-control form-control-sm"
+          id="q"
+          name="q"
+          value="{{ q }}"
+          placeholder="Contoh: BRB-... atau Budi"
+        >
+      </div>
+      <div class="col-md-4">
+        <label for="tanggal" class="form-label small text-muted mb-1">Filter Tanggal Reservasi</label>
+        <input
+          type="date"
+          class="form-control form-control-sm"
+          id="tanggal"
+          name="tanggal"
+          value="{{ tanggal_str }}"
+        >
+      </div>
+      <div class="col-md-3 d-flex gap-2">
+        <button type="submit" class="btn btn-dark btn-sm flex-grow-1">Terapkan</button>
+        <a href="{{ url_for('kasir.dashboard', status=status_filter) }}" class="btn btn-outline-secondary btn-sm">Reset</a>
+      </div>
+    </div>
+  </div>
+</form>
+
+<!-- Daftar Reservasi -->
+{% if reservasi_list %}
+  <div class="d-flex flex-column gap-3">
+    {% for r in reservasi_list %}
+      {% set res_label, res_class = res_badges.get(r.status_reservasi, (r.status_reservasi, "secondary")) %}
+      <div class="card border-0 shadow-sm">
+        <div class="card-body">
+          <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+            <div>
+              <div class="fw-semibold fs-6">{{ r.kode_booking }}</div>
+              <div class="small text-muted">
+                Pelanggan: <strong class="text-dark">{{ r.pelanggan.nama }}</strong> ({{ r.pelanggan.no_hp }})
+              </div>
+              <div class="small text-muted">
+                Jadwal: {{ r.tanggal_reservasi.strftime('%d-%m-%Y') }} pukul {{ r.jam_reservasi.strftime('%H:%M') }} WIB
+                • Barber: <strong class="text-dark">{{ r.barber.nama }}</strong>
+              </div>
+            </div>
+            <div class="d-flex flex-wrap gap-1">
+              <span class="badge bg-{{ res_class }}">{{ res_label }}</span>
+              {% if r.pembayaran %}
+                {% set pay_label, pay_class = pay_badges.get(r.pembayaran.status_pembayaran, (r.pembayaran.status_pembayaran, "secondary")) %}
+                <span class="badge bg-{{ pay_class }}">Bayar: {{ pay_label }}</span>
+              {% else %}
+                <span class="badge bg-light text-dark border">Belum Dibayar</span>
+              {% endif %}
+            </div>
+          </div>
+
+          <ul class="small mb-2 ps-3">
+            {% for d in r.details %}
+              <li>{{ d.layanan.nama_layanan }} - {{ d.harga_saat_pesan|rupiah }}</li>
+            {% endfor %}
+          </ul>
+
+          {% if r.catatan %}
+            <div class="small text-muted mb-2">Catatan pelanggan: {{ r.catatan }}</div>
+          {% endif %}
+          {% if r.alasan_batal %}
+            <div class="small text-danger mb-2">Alasan batal: {{ r.alasan_batal }}</div>
+          {% endif %}
+
+          {% if r.pembayaran %}
+            <div class="bg-light rounded p-2 mb-3 small d-flex flex-wrap justify-content-between align-items-center gap-2">
+              <div>
+                Metode: <strong>{{ r.pembayaran.metode_pembayaran|upper }}</strong>
+                {% if r.pembayaran.kode_promo %}
+                  • Promo: <span class="badge bg-success-subtle text-success border">{{ r.pembayaran.kode_promo }}</span>
+                  (-{{ r.pembayaran.nominal_diskon|rupiah }})
+                {% endif %}
+                • Tagihan: <strong>{{ r.pembayaran.jumlah_bayar|rupiah }}</strong>
+                {% if r.pembayaran.verifikator %}
+                  • Verifikator: <span class="text-muted">{{ r.pembayaran.verifikator.nama }}</span>
+                {% endif %}
+              </div>
+              <div>
+                {% if r.pembayaran.bukti_bayar %}
+                  {% if r.pembayaran.bukti_bayar.startswith('SIM-PG-') %}
+                    <span class="text-muted">Ref Gateway: <code>{{ r.pembayaran.bukti_bayar }}</code></span>
+                  {% else %}
+                    <a
+                      href="{{ url_for('static', filename='uploads/bukti_pembayaran/' ~ r.pembayaran.bukti_bayar) }}"
+                      target="_blank"
+                      rel="noopener"
+                      class="btn btn-outline-secondary btn-sm py-0 px-2"
+                    >
+                      Lihat Bukti
+                    </a>
+                  {% endif %}
+                {% else %}
+                  <span class="text-muted">Tanpa file bukti</span>
+                {% endif %}
+              </div>
+            </div>
+          {% endif %}
+
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2 border-top">
+            <div>
+              <span class="small text-muted me-1">Total Layanan:</span>
+              <strong class="fs-6">{{ r.total_harga|rupiah }}</strong>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2">
+              <!-- Verifikasi Pembayaran -->
+              {% if r.pembayaran and r.pembayaran.status_pembayaran == 'menunggu_verifikasi' %}
+                {% if r.status_reservasi != 'dibatalkan' %}
+                  <form method="POST" action="{{ url_for('kasir.verifikasi_pembayaran', id_pembayaran=r.pembayaran.id_pembayaran) }}">
+                    <input type="hidden" name="aksi" value="terima">
+                    <input type="hidden" name="return_status" value="{{ status_filter }}">
+                    <button type="submit" class="btn btn-success btn-sm">Verifikasi (Lunas)</button>
+                  </form>
+                {% endif %}
+                <form method="POST" action="{{ url_for('kasir.verifikasi_pembayaran', id_pembayaran=r.pembayaran.id_pembayaran) }}">
+                  <input type="hidden" name="aksi" value="tolak">
+                  <input type="hidden" name="return_status" value="{{ status_filter }}">
+                  <button type="submit" class="btn btn-outline-danger btn-sm">Tolak Bayar</button>
+                </form>
+              {% endif %}
+
+              <!-- Terima Tunai langsung di Kasir -->
+              {% if r.status_reservasi != 'dibatalkan' and (not r.pembayaran or r.pembayaran.status_pembayaran == 'ditolak') %}
+                <form method="POST" action="{{ url_for('kasir.bayar_tunai', id_reservasi=r.id_reservasi) }}">
+                  <input type="hidden" name="return_status" value="{{ status_filter }}">
+                  <button type="submit" class="btn btn-outline-success btn-sm">Terima Tunai</button>
+                </form>
+              {% endif %}
+
+              <!-- Refund manual bila perlu -->
+              {% if r.status_reservasi == 'dibatalkan' and r.pembayaran and r.pembayaran.status_pembayaran == 'lunas' %}
+                <form method="POST" action="{{ url_for('kasir.verifikasi_pembayaran', id_pembayaran=r.pembayaran.id_pembayaran) }}">
+                  <input type="hidden" name="aksi" value="refund">
+                  <input type="hidden" name="return_status" value="{{ status_filter }}">
+                  <button type="submit" class="btn btn-outline-secondary btn-sm">Tandai Refund</button>
+                </form>
+              {% endif %}
+
+              <!-- Ubah Status Layanan -->
+              {% if r.status_reservasi == 'menunggu' %}
+                <form method="POST" action="{{ url_for('kasir.ubah_status', id_reservasi=r.id_reservasi) }}">
+                  <input type="hidden" name="status" value="terkonfirmasi">
+                  <input type="hidden" name="return_status" value="{{ status_filter }}">
+                  <button type="submit" class="btn btn-info btn-sm text-dark">Konfirmasi</button>
+                </form>
+              {% elif r.status_reservasi == 'terkonfirmasi' %}
+                <form method="POST" action="{{ url_for('kasir.ubah_status', id_reservasi=r.id_reservasi) }}">
+                  <input type="hidden" name="status" value="diproses">
+                  <input type="hidden" name="return_status" value="{{ status_filter }}">
+                  <button type="submit" class="btn btn-primary btn-sm">Mulai Proses</button>
+                </form>
+              {% elif r.status_reservasi == 'diproses' %}
+                <form method="POST" action="{{ url_for('kasir.ubah_status', id_reservasi=r.id_reservasi) }}">
+                  <input type="hidden" name="status" value="selesai">
+                  <input type="hidden" name="return_status" value="{{ status_filter }}">
+                  <button type="submit" class="btn btn-dark btn-sm">Tandai Selesai</button>
+                </form>
+              {% endif %}
+
+              <!-- Cetak Struk -->
+              {% if r.pembayaran and r.pembayaran.status_pembayaran in ('lunas', 'refund') %}
+                <a
+                  href="{{ url_for('kasir.cetak_struk', id_reservasi=r.id_reservasi) }}"
+                  target="_blank"
+                  rel="noopener"
+                  class="btn btn-outline-dark btn-sm"
+                >
+                  Cetak Struk
+                </a>
+              {% endif %}
+
+              <!-- Batalkan -->
+              {% if r.status_reservasi in ('menunggu', 'terkonfirmasi') %}
+                <button
+                  type="button"
+                  class="btn btn-outline-danger btn-sm"
+                  data-bs-toggle="collapse"
+                  data-bs-target="#kasir-batal-{{ r.id_reservasi }}"
+                >
+                  Batalkan
+                </button>
+              {% endif %}
+            </div>
+          </div>
+
+          {% if r.status_reservasi in ('menunggu', 'terkonfirmasi') %}
+            <div class="collapse mt-3" id="kasir-batal-{{ r.id_reservasi }}">
+              <form
+                method="POST"
+                action="{{ url_for('kasir.ubah_status', id_reservasi=r.id_reservasi) }}"
+                class="border border-danger-subtle rounded p-3 bg-danger-subtle"
+              >
+                <input type="hidden" name="status" value="dibatalkan">
+                <input type="hidden" name="return_status" value="{{ status_filter }}">
+                <label for="kasir-alasan-{{ r.id_reservasi }}" class="form-label small fw-semibold text-danger mb-1">
+                  Alasan Pembatalan
+                </label>
+                <div class="input-group input-group-sm">
+                  <input
+                    type="text"
+                    class="form-control"
+                    id="kasir-alasan-{{ r.id_reservasi }}"
+                    name="alasan_batal"
+                    maxlength="255"
+                    placeholder="Contoh: pelanggan tidak hadir / barber berhalangan"
+                    required
+                  >
+                  <button type="submit" class="btn btn-danger">Konfirmasi Batal</button>
+                </div>
+              </form>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="card border-0 shadow-sm">
+    <div class="card-body text-center py-5 text-muted">
+      Tidak ada data reservasi untuk filter ini.
+    </div>
+  </div>
+{% endif %}
+{% endblock %}
