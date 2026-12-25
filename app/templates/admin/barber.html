@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Kelola Barber - Panel Admin{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h3 mb-0">Kelola Data Barber</h1>
+</div>
+
+<ul class="nav nav-pills flex-wrap gap-1 mb-4">
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.dashboard') }}">Ringkasan</a></li>
+  <li class="nav-item"><a class="nav-link active bg-dark py-1 px-3" href="{{ url_for('admin.barber_list') }}">Barber</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.layanan_list') }}">Layanan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.ulasan_list') }}">Ulasan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.staf_list') }}">Akun Staf</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.laporan') }}">Laporan</a></li>
+</ul>
+
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="card border-0 shadow-sm">
+      <div class="card-header bg-white fw-semibold">
+        {% if edit_item %}Edit Barber: {{ edit_item.nama }}{% else %}Tambah Barber Baru{% endif %}
+      </div>
+      <div class="card-body">
+        <form
+          method="POST"
+          action="{% if edit_item %}{{ url_for('admin.barber_edit', id_barber=edit_item.id_barber) }}{% else %}{{ url_for('admin.barber_tambah') }}{% endif %}"
+        >
+          <div class="mb-3">
+            <label for="nama" class="form-label small fw-semibold">Nama Barber</label>
+            <input type="text" class="form-control form-control-sm" id="nama" name="nama" value="{{ form_data.get('nama', '') }}" required>
+          </div>
+          <div class="mb-3">
+            <label for="spesialisasi" class="form-label small fw-semibold">Spesialisasi</label>
+            <input type="text" class="form-control form-control-sm" id="spesialisasi" name="spesialisasi" value="{{ form_data.get('spesialisasi', '') }}" placeholder="Contoh: Fade & Classic Cut">
+          </div>
+          <div class="mb-3">
+            <label for="jadwal_kerja" class="form-label small fw-semibold">Jadwal Kerja</label>
+            <input type="text" class="form-control form-control-sm" id="jadwal_kerja" name="jadwal_kerja" value="{{ form_data.get('jadwal_kerja', '') }}" placeholder="Contoh: Sen-Sab 09:00-20:00" required>
+          </div>
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="aktif" name="aktif" {% if form_data.get('aktif') %}checked{% endif %}>
+            <label class="form-check-label small" for="aktif">Status Aktif (tampil di pilihan reservasi)</label>
+          </div>
+          <div class="d-grid gap-2">
+            <button type="submit" class="btn btn-dark btn-sm">
+              {% if edit_item %}Simpan Perubahan{% else %}Tambah Barber{% endif %}
+            </button>
+            {% if edit_item %}
+              <a href="{{ url_for('admin.barber_list') }}" class="btn btn-outline-secondary btn-sm">Batal Edit</a>
+            {% endif %}
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="card border-0 shadow-sm">
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+          <thead class="table-light">
+            <tr>
+              <th>Nama</th>
+              <th>Spesialisasi</th>
+              <th>Jadwal</th>
+              <th>Status</th>
+              <th>Reservasi</th>
+              <th class="text-end">Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for b in barber_items %}
+              {% set total_res = jumlah_reservasi.get(b.id_barber, 0) %}
+              <tr>
+                <td class="fw-semibold">{{ b.nama }}</td>
+                <td>{{ b.spesialisasi or '-' }}</td>
+                <td>{{ b.jadwal_kerja }}</td>
+                <td>
+                  {% if b.aktif %}
+                    <span class="badge bg-success">Aktif</span>
+                  {% else %}
+                    <span class="badge bg-secondary">Nonaktif</span>
+                  {% endif %}
+                </td>
+                <td>{{ total_res }}</td>
+                <td class="text-end">
+                  <div class="d-inline-flex gap-1">
+                    <a href="{{ url_for('admin.barber_edit', id_barber=b.id_barber) }}" class="btn btn-outline-primary btn-sm py-0 px-2">Edit</a>
+                    <form method="POST" action="{{ url_for('admin.barber_toggle', id_barber=b.id_barber) }}">
+                      <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2">
+                        {% if b.aktif %}Nonaktifkan{% else %}Aktifkan{% endif %}
+                      </button>
+                    </form>
+                    {% if total_res == 0 %}
+                      <form method="POST" action="{{ url_for('admin.barber_hapus', id_barber=b.id_barber) }}" data-confirm="Hapus barber ini secara permanen?">
+                        <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2">Hapus</button>
+                      </form>
+                    {% endif %}
+                  </div>
+                </td>
+              </tr>
+            {% else %}
+              <tr>
+                <td colspan="6" class="text-center text-muted py-4">Belum ada data barber.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

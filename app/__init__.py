@@ -19,11 +19,13 @@ def create_app(config_class=Config):
     from app.routes.auth import auth_bp
     from app.routes.pelanggan import pelanggan_bp
     from app.routes.kasir import kasir_bp
+    from app.routes.admin import admin_bp
 
     app.jinja_env.filters["rupiah"] = format_rupiah
     app.register_blueprint(auth_bp)
     app.register_blueprint(pelanggan_bp)
     app.register_blueprint(kasir_bp)
+    app.register_blueprint(admin_bp)
 
     @app.route("/")
     def index():

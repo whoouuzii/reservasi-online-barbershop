@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Moderasi Ulasan - Panel Admin{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <div>
+    <h1 class="h3 mb-0">Moderasi Ulasan Pelanggan</h1>
+    <div class="small text-muted">Rata-rata rating yang tampil di katalog: <strong>{{ rata_rating }} / 5</strong></div>
+  </div>
+</div>
+
+<ul class="nav nav-pills flex-wrap gap-1 mb-3">
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.dashboard') }}">Ringkasan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.barber_list') }}">Barber</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.layanan_list') }}">Layanan</a></li>
+  <li class="nav-item"><a class="nav-link active bg-dark py-1 px-3" href="{{ url_for('admin.ulasan_list') }}">Ulasan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.staf_list') }}">Akun Staf</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.laporan') }}">Laporan</a></li>
+</ul>
+
+<div class="btn-group btn-group-sm mb-3" role="group">
+  <a href="{{ url_for('admin.ulasan_list', status='semua') }}" class="btn {% if status_filter == 'semua' %}btn-dark{% else %}btn-outline-dark{% endif %}">Semua</a>
+  <a href="{{ url_for('admin.ulasan_list', status='tampil') }}" class="btn {% if status_filter == 'tampil' %}btn-dark{% else %}btn-outline-dark{% endif %}">Tampil di Katalog</a>
+  <a href="{{ url_for('admin.ulasan_list', status='sembunyi') }}" class="btn {% if status_filter == 'sembunyi' %}btn-dark{% else %}btn-outline-dark{% endif %}">Disembunyikan</a>
+</div>
+
+<div class="card border-0 shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0 small">
+      <thead class="table-light">
+        <tr>
+          <th>Pelanggan</th>
+          <th>Kode / Barber</th>
+          <th>Rating</th>
+          <th>Komentar</th>
+          <th>Status</th>
+          <th class="text-end">Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in ulasan_items %}
+          <tr>
+            <td>
+              <div class="fw-semibold">{{ u.pelanggan.nama }}</div>
+              <div class="text-muted">{{ u.created_at.strftime('%d-%m-%Y') }}</div>
+            </td>
+            <td>
+              <div>{{ u.reservasi.kode_booking }}</div>
+              <div class="text-muted">{{ u.reservasi.barber.nama }}</div>
+            </td>
+            <td class="text-warning text-nowrap">{{ '★' * u.rating }}{{ '☆' * (5 - u.rating) }}</td>
+            <td>{{ u.komentar or '-' }}</td>
+            <td>
+              {% if u.status_tampil %}
+                <span class="badge bg-success">Tampil</span>
+              {% else %}
+                <span class="badge bg-secondary">Disembunyikan</span>
+              {% endif %}
+            </td>
+            <td class="text-end">
+              <div class="d-inline-flex gap-1">
+                <form method="POST" action="{{ url_for('admin.ulasan_toggle', id_ulasan=u.id_ulasan) }}">
+                  <input type="hidden" name="return_status" value="{{ status_filter }}">
+                  <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2">
+                    {% if u.status_tampil %}Sembunyikan{% else %}Tampilkan{% endif %}
+                  </button>
+                </form>
+                <form method="POST" action="{{ url_for('admin.ulasan_hapus', id_ulasan=u.id_ulasan) }}" data-confirm="Hapus ulasan ini secara permanen?">
+                  <input type="hidden" name="return_status" value="{{ status_filter }}">
+                  <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2">Hapus</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="6" class="text-center text-muted py-4">Belum ada ulasan pada filter ini.</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

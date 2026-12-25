@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}Kelola Layanan - Panel Admin{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h3 mb-0">Kelola Data Layanan</h1>
+</div>
+
+<ul class="nav nav-pills flex-wrap gap-1 mb-4">
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.dashboard') }}">Ringkasan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.barber_list') }}">Barber</a></li>
+  <li class="nav-item"><a class="nav-link active bg-dark py-1 px-3" href="{{ url_for('admin.layanan_list') }}">Layanan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.ulasan_list') }}">Ulasan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.staf_list') }}">Akun Staf</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.laporan') }}">Laporan</a></li>
+</ul>
+
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="card border-0 shadow-sm">
+      <div class="card-header bg-white fw-semibold">
+        {% if edit_item %}Edit Layanan: {{ edit_item.nama_layanan }}{% else %}Tambah Layanan Baru{% endif %}
+      </div>
+      <div class="card-body">
+        <form
+          method="POST"
+          action="{% if edit_item %}{{ url_for('admin.layanan_edit', id_layanan=edit_item.id_layanan) }}{% else %}{{ url_for('admin.layanan_tambah') }}{% endif %}"
+        >
+          <div class="mb-3">
+            <label for="nama_layanan" class="form-label small fw-semibold">Nama Layanan</label>
+            <input type="text" class="form-control form-control-sm" id="nama_layanan" name="nama_layanan" value="{{ form_data.get('nama_layanan', '') }}" required>
+          </div>
+          <div class="mb-3">
+            <label for="deskripsi" class="form-label small fw-semibold">Deskripsi</label>
+            <textarea class="form-control form-control-sm" id="deskripsi" name="deskripsi" rows="2">{{ form_data.get('deskripsi', '') }}</textarea>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label for="durasi_menit" class="form-label small fw-semibold">Durasi (menit)</label>
+              <input type="number" class="form-control form-control-sm" id="durasi_menit" name="durasi_menit" min="5" step="5" value="{{ form_data.get('durasi_menit', 30) }}" required>
+            </div>
+            <div class="col-6">
+              <label for="harga" class="form-label small fw-semibold">Harga (Rp)</label>
+              <input type="number" class="form-control form-control-sm" id="harga" name="harga" min="0" step="1" value="{{ form_data.get('harga', '') }}" placeholder="35000" required>
+            </div>
+          </div>
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="aktif" name="aktif" {% if form_data.get('aktif') %}checked{% endif %}>
+            <label class="form-check-label small" for="aktif">Status Aktif (tampil di katalog)</label>
+          </div>
+          <div class="d-grid gap-2">
+            <button type="submit" class="btn btn-dark btn-sm">
+              {% if edit_item %}Simpan Perubahan{% else %}Tambah Layanan{% endif %}
+            </button>
+            {% if edit_item %}
+              <a href="{{ url_for('admin.layanan_list') }}" class="btn btn-outline-secondary btn-sm">Batal Edit</a>
+            {% endif %}
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="card border-0 shadow-sm">
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+          <thead class="table-light">
+            <tr>
+              <th>Layanan</th>
+              <th>Durasi</th>
+              <th>Harga</th>
+              <th>Status</th>
+              <th>Dipesan</th>
+              <th class="text-end">Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for l in layanan_items %}
+              {% set total_pakai = jumlah_pakai.get(l.id_layanan, 0) %}
+              <tr>
+                <td>
+                  <div class="fw-semibold">{{ l.nama_layanan }}</div>
+                  <div class="text-muted">{{ l.deskripsi or '-' }}</div>
+                </td>
+                <td>{{ l.durasi_menit }} mnt</td>
+                <td class="fw-semibold">{{ l.harga|rupiah }}</td>
+                <td>
+                  {% if l.aktif %}
+                    <span class="badge bg-success">Aktif</span>
+                  {% else %}
+                    <span class="badge bg-secondary">Nonaktif</span>
+                  {% endif %}
+                </td>
+                <td>{{ total_pakai }}x</td>
+                <td class="text-end">
+                  <div class="d-inline-flex gap-1">
+                    <a href="{{ url_for('admin.layanan_edit', id_layanan=l.id_layanan) }}" class="btn btn-outline-primary btn-sm py-0 px-2">Edit</a>
+                    <form method="POST" action="{{ url_for('admin.layanan_toggle', id_layanan=l.id_layanan) }}">
+                      <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2">
+                        {% if l.aktif %}Nonaktifkan{% else %}Aktifkan{% endif %}
+                      </button>
+                    </form>
+                    {% if total_pakai == 0 %}
+                      <form method="POST" action="{{ url_for('admin.layanan_hapus', id_layanan=l.id_layanan) }}" data-confirm="Hapus layanan ini secara permanen?">
+                        <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2">Hapus</button>
+                      </form>
+                    {% endif %}
+                  </div>
+                </td>
+              </tr>
+            {% else %}
+              <tr>
+                <td colspan="6" class="text-center text-muted py-4">Belum ada data layanan.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

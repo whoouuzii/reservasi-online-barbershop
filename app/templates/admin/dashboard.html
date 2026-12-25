@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Panel Admin - Reservasi Online Barbershop{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <div>
+    <h1 class="h3 mb-1">Panel Admin</h1>
+    <p class="text-muted mb-0">Kelola data master, moderasi ulasan, akun staf, dan laporan transaksi.</p>
+  </div>
+  <a href="{{ url_for('kasir.dashboard') }}" class="btn btn-outline-dark btn-sm">Buka Panel Kasir</a>
+</div>
+
+<ul class="nav nav-pills flex-wrap gap-1 mb-4">
+  <li class="nav-item"><a class="nav-link active bg-dark py-1 px-3" href="{{ url_for('admin.dashboard') }}">Ringkasan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.barber_list') }}">Barber</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.layanan_list') }}">Layanan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.ulasan_list') }}">Ulasan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.staf_list') }}">Akun Staf</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.laporan') }}">Laporan</a></li>
+</ul>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-6 col-lg-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="small text-muted">Total Pendapatan (Lunas)</div>
+        <div class="fs-4 fw-bold text-success">{{ stats.total_pendapatan|rupiah }}</div>
+        <div class="small text-muted">{{ stats.total_reservasi }} total reservasi</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6 col-lg-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="small text-muted">Perlu Verifikasi Kasir</div>
+        <div class="fs-4 fw-bold text-warning">{{ stats.perlu_verifikasi }}</div>
+        <a href="{{ url_for('kasir.dashboard', status='perlu_verifikasi') }}" class="small text-decoration-none">Lihat antrean</a>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6 col-lg-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="small text-muted">Data Master Aktif</div>
+        <div class="fw-semibold mt-1">Barber: {{ stats.barber_aktif }}/{{ stats.barber_total }}</div>
+        <div class="fw-semibold">Layanan: {{ stats.layanan_aktif }}/{{ stats.layanan_total }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6 col-lg-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="small text-muted">Rating & Ulasan Tampil</div>
+        <div class="fs-4 fw-bold text-dark">{{ stats.rata_rating }} / 5</div>
+        <div class="small text-muted">{{ stats.ulasan_tampil }}/{{ stats.ulasan_total }} ulasan • {{ stats.total_staf }} staf</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center">
+    <span class="fw-semibold">5 Reservasi Terbaru</span>
+    <a href="{{ url_for('admin.laporan') }}" class="small text-decoration-none">Lihat laporan lengkap</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0 small">
+      <thead class="table-light">
+        <tr>
+          <th>Kode</th>
+          <th>Pelanggan</th>
+          <th>Barber</th>
+          <th>Jadwal</th>
+          <th>Total</th>
+          <th>Reservasi</th>
+          <th>Pembayaran</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in reservasi_terbaru %}
+          {% set res_label, res_class = res_badges.get(r.status_reservasi, (r.status_reservasi, "secondary")) %}
+          <tr>
+            <td class="fw-semibold">{{ r.kode_booking }}</td>
+            <td>{{ r.pelanggan.nama }}</td>
+            <td>{{ r.barber.nama }}</td>
+            <td>{{ r.tanggal_reservasi.strftime('%d-%m-%Y') }} {{ r.jam_reservasi.strftime('%H:%M') }}</td>
+            <td>{{ r.total_harga|rupiah }}</td>
+            <td><span class="badge bg-{{ res_class }}">{{ res_label }}</span></td>
+            <td>
+              {% if r.pembayaran %}
+                {% set pay_label, pay_class = pay_badges.get(r.pembayaran.status_pembayaran, (r.pembayaran.status_pembayaran, "secondary")) %}
+                <span class="badge bg-{{ pay_class }}">{{ pay_label }}</span>
+              {% else %}
+                <span class="badge bg-light text-dark border">Belum Dibayar</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="7" class="text-center text-muted py-4">Belum ada data reservasi.</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

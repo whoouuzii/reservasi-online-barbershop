@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Laporan Transaksi - Panel Admin{% endblock %}
+
+{% block content %}
+<div class="d-print-none d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h3 mb-0">Laporan Transaksi & Pendapatan</h1>
+  <div class="d-flex gap-2">
+    <a
+      href="{{ url_for('admin.laporan_csv', mulai=tgl_mulai.isoformat(), selesai=tgl_selesai.isoformat()) }}"
+      class="btn btn-outline-success btn-sm"
+    >
+      Ekspor CSV
+    </a>
+    <button type="button" id="btnPrintLaporan" class="btn btn-dark btn-sm">Cetak / PDF</button>
+  </div>
+</div>
+
+<div class="d-none d-print-block mb-3">
+  <h1 class="h4 mb-1">LAPORAN TRANSAKSI & PENDAPATAN - BARBERSHOP</h1>
+  <div class="small">Periode: {{ tgl_mulai.strftime('%d-%m-%Y') }} s.d. {{ tgl_selesai.strftime('%d-%m-%Y') }}</div>
+</div>
+
+<ul class="nav nav-pills flex-wrap gap-1 mb-3 d-print-none">
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.dashboard') }}">Ringkasan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.barber_list') }}">Barber</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.layanan_list') }}">Layanan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.ulasan_list') }}">Ulasan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.staf_list') }}">Akun Staf</a></li>
+  <li class="nav-item"><a class="nav-link active bg-dark py-1 px-3" href="{{ url_for('admin.laporan') }}">Laporan</a></li>
+</ul>
+
+<form method="GET" action="{{ url_for('admin.laporan') }}" class="card border-0 shadow-sm mb-4 d-print-none">
+  <div class="card-body py-3">
+    <div class="row g-2 align-items-end">
+      <div class="col-md-4">
+        <label for="mulai" class="form-label small text-muted mb-1">Dari Tanggal Reservasi</label>
+        <input type="date" class="form-control form-control-sm" id="mulai" name="mulai" value="{{ tgl_mulai.isoformat() }}">
+      </div>
+      <div class="col-md-4">
+        <label for="selesai" class="form-label small text-muted mb-1">Sampai Tanggal Reservasi</label>
+        <input type="date" class="form-control form-control-sm" id="selesai" name="selesai" value="{{ tgl_selesai.isoformat() }}">
+      </div>
+      <div class="col-md-4 d-flex gap-2">
+        <button type="submit" class="btn btn-dark btn-sm flex-grow-1">Tampilkan</button>
+        <a href="{{ url_for('admin.laporan') }}" class="btn btn-outline-secondary btn-sm">Bulan Ini</a>
+      </div>
+    </div>
+  </div>
+</form>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="small text-muted">Pendapatan Lunas</div>
+        <div class="fs-5 fw-bold text-success">{{ ringkasan.total_pendapatan|rupiah }}</div>
+        <div class="small text-muted">{{ ringkasan.transaksi_lunas }} transaksi lunas</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="small text-muted">Total Reservasi</div>
+        <div class="fs-5 fw-bold text-dark">{{ ringkasan.total_reservasi }}</div>
+        <div class="small text-muted">Selesai: {{ ringkasan.status_counts.selesai }} • Batal: {{ ringkasan.status_counts.dibatalkan }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="small text-muted">Diskon Promo (Lunas)</div>
+        <div class="fs-5 fw-bold text-primary">{{ ringkasan.total_diskon|rupiah }}</div>
+        <div class="small text-muted">Refund: {{ ringkasan.total_refund|rupiah }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body small">
+        <div class="text-muted mb-1">Per Metode (Lunas)</div>
+        <div>QRIS: <strong>{{ ringkasan.metode_totals.qris|rupiah }}</strong></div>
+        <div>Transfer: <strong>{{ ringkasan.metode_totals.transfer|rupiah }}</strong></div>
+        <div>Tunai: <strong>{{ ringkasan.metode_totals.tunai|rupiah }}</strong></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center small">
+    <span class="fw-semibold">Rincian Reservasi ({{ tgl_mulai.strftime('%d-%m-%Y') }} s.d. {{ tgl_selesai.strftime('%d-%m-%Y') }})</span>
+    <span class="text-muted">{{ reservasi_list|length }} baris</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0 small">
+      <thead class="table-light">
+        <tr>
+          <th>Kode</th>
+          <th>Tanggal / Jam</th>
+          <th>Pelanggan</th>
+          <th>Barber</th>
+          <th>Status</th>
+          <th>Metode</th>
+          <th>Bayar</th>
+          <th class="text-end">Nominal</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in reservasi_list %}
+          {% set res_label, res_class = res_badges.get(r.status_reservasi, (r.status_reservasi, "secondary")) %}
+          <tr>
+            <td class="fw-semibold">{{ r.kode_booking }}</td>
+            <td>{{ r.tanggal_reservasi.strftime('%d-%m-%Y') }} {{ r.jam_reservasi.strftime('%H:%M') }}</td>
+            <td>{{ r.pelanggan.nama }}</td>
+            <td>{{ r.barber.nama }}</td>
+            <td><span class="badge bg-{{ res_class }}">{{ res_label }}</span></td>
+            <td class="text-uppercase">{% if r.pembayaran %}{{ r.pembayaran.metode_pembayaran }}{% else %}-{% endif %}</td>
+            <td>
+              {% if r.pembayaran %}
+                {% set pay_label, pay_class = pay_badges.get(r.pembayaran.status_pembayaran, (r.pembayaran.status_pembayaran, "secondary")) %}
+                <span class="badge bg-{{ pay_class }}">{{ pay_label }}</span>
+              {% else %}
+                <span class="badge bg-light text-dark border">Belum</span>
+              {% endif %}
+            </td>
+            <td class="text-end fw-semibold">
+              {% if r.pembayaran %}{{ r.pembayaran.jumlah_bayar|rupiah }}{% else %}{{ r.total_harga|rupiah }}{% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="8" class="text-center text-muted py-4">Tidak ada transaksi pada rentang tanggal ini.</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const btnPrint = document.getElementById("btnPrintLaporan");
+  if (btnPrint) {
+    btnPrint.addEventListener("click", () => window.print());
+  }
+</script>
+{% endblock %}

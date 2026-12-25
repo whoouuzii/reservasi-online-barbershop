@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Kelola Akun Staf - Panel Admin{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h3 mb-0">Kelola Akun Staf (Admin & Kasir)</h1>
+</div>
+
+<ul class="nav nav-pills flex-wrap gap-1 mb-4">
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.dashboard') }}">Ringkasan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.barber_list') }}">Barber</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.layanan_list') }}">Layanan</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.ulasan_list') }}">Ulasan</a></li>
+  <li class="nav-item"><a class="nav-link active bg-dark py-1 px-3" href="{{ url_for('admin.staf_list') }}">Akun Staf</a></li>
+  <li class="nav-item"><a class="nav-link text-dark border bg-white py-1 px-3" href="{{ url_for('admin.laporan') }}">Laporan</a></li>
+</ul>
+
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="card border-0 shadow-sm">
+      <div class="card-header bg-white fw-semibold">
+        {% if edit_item %}Edit Akun: {{ edit_item.username }}{% else %}Tambah Akun Staf{% endif %}
+      </div>
+      <div class="card-body">
+        <form
+          method="POST"
+          action="{% if edit_item %}{{ url_for('admin.staf_edit', id_admin=edit_item.id_admin) }}{% else %}{{ url_for('admin.staf_tambah') }}{% endif %}"
+        >
+          <div class="mb-3">
+            <label for="nama" class="form-label small fw-semibold">Nama Lengkap</label>
+            <input type="text" class="form-control form-control-sm" id="nama" name="nama" value="{{ form_data.get('nama', '') }}" required>
+          </div>
+          <div class="mb-3">
+            <label for="username" class="form-label small fw-semibold">Username</label>
+            <input type="text" class="form-control form-control-sm" id="username" name="username" value="{{ form_data.get('username', '') }}" placeholder="Contoh: kasir2" required>
+            <div class="form-text">Minimal 3 karakter, tanpa spasi dan tanpa '@'.</div>
+          </div>
+          <div class="mb-3">
+            <label for="role" class="form-label small fw-semibold">Role</label>
+            <select class="form-select form-select-sm" id="role" name="role" required>
+              <option value="kasir" {% if form_data.get('role') == 'kasir' %}selected{% endif %}>Kasir</option>
+              <option value="admin" {% if form_data.get('role') == 'admin' %}selected{% endif %}>Admin</option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label for="password" class="form-label small fw-semibold">
+              {% if edit_item %}Password Baru (kosongkan jika tetap){% else %}Password{% endif %}
+            </label>
+            <input type="password" class="form-control form-control-sm" id="password" name="password" {% if not edit_item %}minlength="6" required{% endif %}>
+          </div>
+          <div class="d-grid gap-2">
+            <button type="submit" class="btn btn-dark btn-sm">
+              {% if edit_item %}Simpan Perubahan{% else %}Tambah Akun{% endif %}
+            </button>
+            {% if edit_item %}
+              <a href="{{ url_for('admin.staf_list') }}" class="btn btn-outline-secondary btn-sm">Batal Edit</a>
+            {% endif %}
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="card border-0 shadow-sm">
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+          <thead class="table-light">
+            <tr>
+              <th>Nama</th>
+              <th>Username</th>
+              <th>Role</th>
+              <th>Verifikasi</th>
+              <th class="text-end">Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for s in staf_items %}
+              {% set total_verif = jumlah_verifikasi.get(s.id_admin, 0) %}
+              <tr>
+                <td class="fw-semibold">
+                  {{ s.nama }}
+                  {% if s.id_admin == session.get('user_id') %}
+                    <span class="badge bg-info text-dark ms-1">Anda</span>
+                  {% endif %}
+                </td>
+                <td><code>{{ s.username }}</code></td>
+                <td>
+                  {% if s.role == 'admin' %}
+                    <span class="badge bg-dark">Admin</span>
+                  {% else %}
+                    <span class="badge bg-secondary">Kasir</span>
+                  {% endif %}
+                </td>
+                <td>{{ total_verif }} trx</td>
+                <td class="text-end">
+                  <div class="d-inline-flex gap-1">
+                    <a href="{{ url_for('admin.staf_edit', id_admin=s.id_admin) }}" class="btn btn-outline-primary btn-sm py-0 px-2">Edit</a>
+                    {% if s.id_admin != session.get('user_id') and total_verif == 0 %}
+                      <form method="POST" action="{{ url_for('admin.staf_hapus', id_admin=s.id_admin) }}" data-confirm="Hapus akun staf ini secara permanen?">
+                        <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2">Hapus</button>
+                      </form>
+                    {% endif %}
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
