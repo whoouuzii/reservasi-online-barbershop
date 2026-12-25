@@ -1,5 +1,5 @@
 from pathlib import Path
-from flask import Flask
+from flask import Flask, render_template
 from config import Config
 from app.models import db
 
@@ -8,19 +8,30 @@ def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
 
-    # Pastikan folder upload bukti pembayaran selalu tersedia
     Path(app.config["UPLOAD_FOLDER"]).mkdir(parents=True, exist_ok=True)
 
-    # Hubungkan SQLAlchemy ke aplikasi Flask
     db.init_app(app)
 
-    # Buat tabel database otomatis jika belum ada
     with app.app_context():
         db.create_all()
 
-    # Route sementara untuk memastikan server berjalan
+    from app.routes.auth import auth_bp
+
+    app.register_blueprint(auth_bp)
+
     @app.route("/")
     def index():
-        return "Server Reservasi Online Barbershop berjalan dengan baik."
+        return render_template("index.html")
+
+    @app.errorhandler(403)
+    def forbidden(_error):
+        return (
+            render_template(
+                "index.html",
+                error_title="403 - Akses Ditolak",
+                error_message="Anda tidak memiliki izin untuk membuka halaman ini.",
+            ),
+            403,
+        )
 
     return app

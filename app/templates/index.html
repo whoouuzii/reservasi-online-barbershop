@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Beranda - Reservasi Online Barbershop{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-8">
+    <div class="card shadow-sm border-0">
+      <div class="card-body p-4">
+        {% if error_title %}
+          <h1 class="h4 text-danger mb-2">{{ error_title }}</h1>
+          <p class="text-muted mb-3">{{ error_message }}</p>
+          <a href="{{ url_for('index') }}" class="btn btn-dark btn-sm">Kembali ke Beranda</a>
+        {% elif session.get('user_id') %}
+          <h1 class="h4 mb-2">Halo, {{ session.get('user_nama') }}</h1>
+          <p class="text-muted mb-0">
+            Anda saat ini login sebagai <strong>{{ session.get('user_role')|title }}</strong>.
+            Dashboard khusus per role akan ditambahkan di tahap berikutnya.
+          </p>
+        {% else %}
+          <h1 class="h4 mb-2">Selamat Datang di Sistem Reservasi Online Barbershop</h1>
+          <p class="text-muted mb-3">
+            Silakan login menggunakan akun Anda atau daftar sebagai pelanggan baru untuk memesan jadwal potong rambut.
+          </p>
+          <a href="{{ url_for('auth.login') }}" class="btn btn-dark btn-sm me-2">Login</a>
+          <a href="{{ url_for('auth.register') }}" class="btn btn-outline-dark btn-sm">Daftar Pelanggan</a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
