@@ -1,0 +1,448 @@
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+import secrets
+from flask import (
+    Blueprint,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from app.models import (
+    Barber,
+    DetailReservasi,
+    Layanan,
+    Pembayaran,
+    Reservasi,
+    Ulasan,
+    db,
+    utc_now,
+)
+from app.utils.auth import roles_required
+from app.utils.helpers import (
+    JAM_OPERASIONAL,
+    PROMO_CODES,
+    STATUS_PEMBAYARAN_BADGE,
+    STATUS_RESERVASI_BADGE,
+    allowed_file,
+    cek_ketersediaan_jadwal,
+    generate_kode_booking,
+    hitung_diskon,
+)
+
+pelanggan_bp = Blueprint("pelanggan", __name__)
+
+
+@pelanggan_bp.route("/katalog")
+def katalog():
+    layanan_list = Layanan.query.filter_by(aktif=True).order_by(Layanan.id_layanan.asc()).all()
+    barber_list = Barber.query.filter_by(aktif=True).order_by(Barber.id_barber.asc()).all()
+    ulasan_list = (
+        Ulasan.query.filter_by(status_tampil=True)
+        .order_by(Ulasan.created_at.desc())
+        .limit(6)
+        .all()
+    )
+    return render_template(
+        "pelanggan/katalog.html",
+        layanan_list=layanan_list,
+        barber_list=barber_list,
+        ulasan_list=ulasan_list,
+    )
+
+
+@pelanggan_bp.route("/reservasi/buat", methods=["GET", "POST"])
+@roles_required("pelanggan")
+def buat_reservasi():
+    layanan_list = Layanan.query.filter_by(aktif=True).order_by(Layanan.id_layanan.asc()).all()
+    barber_list = Barber.query.filter_by(aktif=True).order_by(Barber.id_barber.asc()).all()
+    today_iso = date.today().isoformat()
+
+    if request.method == "POST":
+        raw_layanan_ids = request.form.getlist("layanan_ids")
+        barber_raw = request.form.get("id_barber", "")
+        tanggal_str = request.form.get("tanggal_reservasi", "").strip()
+        jam_str = request.form.get("jam_reservasi", "").strip()
+        catatan = request.form.get("catatan", "").strip()
+
+        layanan_ids = []
+        for item in raw_layanan_ids:
+            try:
+                val = int(item)
+                if val not in layanan_ids:
+                    layanan_ids.append(val)
+            except ValueError:
+                pass
+
+        form_data = {
+            "layanan_ids": layanan_ids,
+            "id_barber": barber_raw,
+            "tanggal_reservasi": tanggal_str,
+            "jam_reservasi": jam_str,
+            "catatan": catatan,
+        }
+
+        if not layanan_ids:
+            flash("Pilih minimal satu layanan.", "danger")
+            return render_template(
+                "pelanggan/reservasi_form.html",
+                layanan_list=layanan_list,
+                barber_list=barber_list,
+                jam_list=JAM_OPERASIONAL,
+                today_iso=today_iso,
+                form_data=form_data,
+            )
+
+        layanan_terpilih = Layanan.query.filter(
+            Layanan.id_layanan.in_(layanan_ids), Layanan.aktif.is_(True)
+        ).all()
+        if not layanan_terpilih:
+            flash("Layanan yang dipilih tidak tersedia.", "danger")
+            return render_template(
+                "pelanggan/reservasi_form.html",
+                layanan_list=layanan_list,
+                barber_list=barber_list,
+                jam_list=JAM_OPERASIONAL,
+                today_iso=today_iso,
+                form_data=form_data,
+            )
+
+        try:
+            barber = Barber.query.filter_by(id_barber=int(barber_raw), aktif=True).first()
+        except ValueError:
+            barber = None
+        if not barber:
+            flash("Pilih barber yang tersedia.", "danger")
+            return render_template(
+                "pelanggan/reservasi_form.html",
+                layanan_list=layanan_list,
+                barber_list=barber_list,
+                jam_list=JAM_OPERASIONAL,
+                today_iso=today_iso,
+                form_data=form_data,
+            )
+
+        try:
+            tanggal = date.fromisoformat(tanggal_str)
+            if jam_str not in JAM_OPERASIONAL:
+                raise ValueError("Jam di luar operasional")
+            jam = datetime.strptime(jam_str, "%H:%M").time()
+        except ValueError:
+            flash("Tanggal atau jam reservasi tidak valid.", "danger")
+            return render_template(
+                "pelanggan/reservasi_form.html",
+                layanan_list=layanan_list,
+                barber_list=barber_list,
+                jam_list=JAM_OPERASIONAL,
+                today_iso=today_iso,
+                form_data=form_data,
+            )
+
+        if datetime.combine(tanggal, jam) < datetime.now():
+            flash("Waktu reservasi tidak boleh berada di masa lalu.", "danger")
+            return render_template(
+                "pelanggan/reservasi_form.html",
+                layanan_list=layanan_list,
+                barber_list=barber_list,
+                jam_list=JAM_OPERASIONAL,
+                today_iso=today_iso,
+                form_data=form_data,
+            )
+
+        total_durasi = sum(l.durasi_menit for l in layanan_terpilih)
+        total_harga = sum((l.harga for l in layanan_terpilih), Decimal("0.00"))
+
+        # <<include>> Cek Ketersediaan Jadwal
+        tersedia, pesan_bentrok = cek_ketersediaan_jadwal(
+            barber.id_barber, tanggal, jam, durasi_menit=total_durasi
+        )
+        if not tersedia:
+            flash(pesan_bentrok, "warning")
+            return render_template(
+                "pelanggan/reservasi_form.html",
+                layanan_list=layanan_list,
+                barber_list=barber_list,
+                jam_list=JAM_OPERASIONAL,
+                today_iso=today_iso,
+                form_data=form_data,
+            )
+
+        reservasi = Reservasi(
+            kode_booking=generate_kode_booking(),
+            id_pelanggan=session["user_id"],
+            id_barber=barber.id_barber,
+            tanggal_reservasi=tanggal,
+            jam_reservasi=jam,
+            total_harga=total_harga,
+            status_reservasi="menunggu",
+            catatan=catatan or None,
+        )
+        db.session.add(reservasi)
+        db.session.flush()
+
+        for layanan in layanan_terpilih:
+            db.session.add(
+                DetailReservasi(
+                    id_reservasi=reservasi.id_reservasi,
+                    id_layanan=layanan.id_layanan,
+                    harga_saat_pesan=layanan.harga,
+                )
+            )
+
+        db.session.commit()
+        flash(
+            f"Reservasi berhasil dibuat dengan kode {reservasi.kode_booking}.",
+            "success",
+        )
+        return redirect(url_for("pelanggan.riwayat"))
+
+    selected_layanan = []
+    layanan_param = request.args.get("layanan", "")
+    if layanan_param.isdigit():
+        selected_layanan.append(int(layanan_param))
+
+    return render_template(
+        "pelanggan/reservasi_form.html",
+        layanan_list=layanan_list,
+        barber_list=barber_list,
+        jam_list=JAM_OPERASIONAL,
+        today_iso=today_iso,
+        form_data={
+            "layanan_ids": selected_layanan,
+            "id_barber": request.args.get("barber", ""),
+            "tanggal_reservasi": today_iso,
+            "jam_reservasi": "",
+            "catatan": "",
+        },
+    )
+
+
+@pelanggan_bp.route("/riwayat")
+@roles_required("pelanggan")
+def riwayat():
+    status_filter = request.args.get("status", "semua").strip().lower()
+    valid_statuses = set(STATUS_RESERVASI_BADGE.keys())
+
+    query = Reservasi.query.filter_by(id_pelanggan=session["user_id"])
+    if status_filter in valid_statuses:
+        query = query.filter_by(status_reservasi=status_filter)
+    else:
+        status_filter = "semua"
+
+    reservasi_list = query.order_by(Reservasi.created_at.desc()).all()
+    return render_template(
+        "pelanggan/riwayat.html",
+        reservasi_list=reservasi_list,
+        status_filter=status_filter,
+        res_badges=STATUS_RESERVASI_BADGE,
+        pay_badges=STATUS_PEMBAYARAN_BADGE,
+    )
+
+@pelanggan_bp.route("/reservasi/<int:id_reservasi>/pembayaran", methods=["GET", "POST"])
+@roles_required("pelanggan")
+def pembayaran(id_reservasi):
+    reservasi = Reservasi.query.filter_by(
+        id_reservasi=id_reservasi, id_pelanggan=session["user_id"]
+    ).first_or_404()
+
+    if reservasi.status_reservasi == "dibatalkan":
+        flash("Reservasi yang sudah dibatalkan tidak dapat dibayar.", "warning")
+        return redirect(url_for("pelanggan.riwayat"))
+
+    if reservasi.pembayaran and reservasi.pembayaran.status_pembayaran != "ditolak":
+        flash("Pembayaran untuk reservasi ini sudah tercatat.", "info")
+        return redirect(url_for("pelanggan.riwayat"))
+
+    if request.method == "POST":
+        metode = request.form.get("metode_pembayaran", "").strip().lower()
+        kode_promo = request.form.get("kode_promo", "").strip().upper()
+        file_bukti = request.files.get("bukti_bayar")
+
+        form_data = {"metode_pembayaran": metode, "kode_promo": kode_promo}
+
+        if metode not in ("transfer", "qris", "tunai"):
+            flash("Pilih metode pembayaran yang valid.", "danger")
+            return render_template(
+                "pelanggan/pembayaran.html",
+                reservasi=reservasi,
+                promo_list=PROMO_CODES,
+                form_data=form_data,
+            )
+
+        # <<extend>> Input Kode Promo
+        diskon, kode_valid, promo_err = hitung_diskon(reservasi.total_harga, kode_promo)
+        if promo_err:
+            flash(promo_err, "danger")
+            return render_template(
+                "pelanggan/pembayaran.html",
+                reservasi=reservasi,
+                promo_list=PROMO_CODES,
+                form_data=form_data,
+            )
+
+        has_file = bool(file_bukti and file_bukti.filename)
+        if metode in ("transfer", "qris") and not has_file:
+            flash("Unggah bukti pembayaran untuk metode Transfer atau QRIS.", "danger")
+            return render_template(
+                "pelanggan/pembayaran.html",
+                reservasi=reservasi,
+                promo_list=PROMO_CODES,
+                form_data=form_data,
+            )
+
+        filename_baru = None
+        if has_file:
+            allowed_ext = current_app.config["ALLOWED_EXTENSIONS"]
+            if not allowed_file(file_bukti.filename, allowed_ext):
+                flash("Format bukti bayar harus PNG, JPG, JPEG, atau WEBP.", "danger")
+                return render_template(
+                    "pelanggan/pembayaran.html",
+                    reservasi=reservasi,
+                    promo_list=PROMO_CODES,
+                    form_data=form_data,
+                )
+
+            ext = file_bukti.filename.rsplit(".", 1)[1].lower()
+            filename_baru = f"bukti_{reservasi.kode_booking}_{secrets.token_hex(4)}.{ext}"
+            upload_dir = Path(current_app.config["UPLOAD_FOLDER"])
+            upload_dir.mkdir(parents=True, exist_ok=True)
+            file_bukti.save(upload_dir / filename_baru)
+
+        jumlah_bayar = max(Decimal("0.00"), reservasi.total_harga - diskon)
+
+        if reservasi.pembayaran:
+            bukti_lama = reservasi.pembayaran.bukti_bayar
+            if bukti_lama and filename_baru:
+                upload_dir = Path(current_app.config["UPLOAD_FOLDER"])
+                (upload_dir / Path(bukti_lama).name).unlink(missing_ok=True)
+
+            pay = reservasi.pembayaran
+            pay.metode_pembayaran = metode
+            pay.kode_promo = kode_valid
+            pay.nominal_diskon = diskon
+            pay.jumlah_bayar = jumlah_bayar
+            pay.bukti_bayar = filename_baru
+            pay.status_pembayaran = "menunggu_verifikasi"
+            pay.diverifikasi_oleh = None
+            pay.tanggal_bayar = utc_now()
+        else:
+            pay = Pembayaran(
+                id_reservasi=reservasi.id_reservasi,
+                metode_pembayaran=metode,
+                kode_promo=kode_valid,
+                nominal_diskon=diskon,
+                jumlah_bayar=jumlah_bayar,
+                bukti_bayar=filename_baru,
+                status_pembayaran="menunggu_verifikasi",
+            )
+            db.session.add(pay)
+
+        db.session.commit()
+        flash("Pembayaran dikirim dan sedang menunggu verifikasi kasir.", "success")
+        return redirect(url_for("pelanggan.riwayat"))
+
+    form_data = {
+        "metode_pembayaran": (
+            reservasi.pembayaran.metode_pembayaran if reservasi.pembayaran else "transfer"
+        ),
+        "kode_promo": (
+            reservasi.pembayaran.kode_promo or "" if reservasi.pembayaran else ""
+        ),
+    }
+    return render_template(
+        "pelanggan/pembayaran.html",
+        reservasi=reservasi,
+        promo_list=PROMO_CODES,
+        form_data=form_data,
+    )
+
+
+@pelanggan_bp.route("/reservasi/<int:id_reservasi>/batal", methods=["POST"])
+@roles_required("pelanggan")
+def batalkan_reservasi(id_reservasi):
+    reservasi = Reservasi.query.filter_by(
+        id_reservasi=id_reservasi, id_pelanggan=session["user_id"]
+    ).first_or_404()
+
+    if reservasi.status_reservasi not in ("menunggu", "terkonfirmasi"):
+        flash("Reservasi yang sudah diproses atau selesai tidak dapat dibatalkan.", "warning")
+        return redirect(url_for("pelanggan.riwayat"))
+
+    alasan = request.form.get("alasan_batal", "").strip()
+    if not alasan:
+        flash("Alasan pembatalan wajib diisi.", "danger")
+        return redirect(url_for("pelanggan.riwayat"))
+
+    if len(alasan) > 255:
+        flash("Alasan pembatalan maksimal 255 karakter.", "danger")
+        return redirect(url_for("pelanggan.riwayat"))
+
+    reservasi.status_reservasi = "dibatalkan"
+    reservasi.alasan_batal = alasan
+
+    pesan = f"Reservasi {reservasi.kode_booking} berhasil dibatalkan."
+    if reservasi.pembayaran and reservasi.pembayaran.status_pembayaran == "lunas":
+        reservasi.pembayaran.status_pembayaran = "refund"
+        pesan += " Status pembayaran diubah menjadi Refund."
+
+    db.session.commit()
+    flash(pesan, "info")
+    return redirect(url_for("pelanggan.riwayat", status="dibatalkan"))
+
+
+@pelanggan_bp.route("/reservasi/<int:id_reservasi>/ulasan", methods=["GET", "POST"])
+@roles_required("pelanggan")
+def beri_ulasan(id_reservasi):
+    reservasi = Reservasi.query.filter_by(
+        id_reservasi=id_reservasi, id_pelanggan=session["user_id"]
+    ).first_or_404()
+
+    if reservasi.status_reservasi != "selesai":
+        flash("Ulasan hanya dapat diberikan setelah layanan selesai.", "warning")
+        return redirect(url_for("pelanggan.riwayat"))
+
+    if reservasi.ulasan:
+        flash("Anda sudah memberikan ulasan untuk reservasi ini.", "info")
+        return redirect(url_for("pelanggan.riwayat"))
+
+    if request.method == "POST":
+        rating_raw = request.form.get("rating", "")
+        komentar = request.form.get("komentar", "").strip()
+
+        try:
+            rating = int(rating_raw)
+        except ValueError:
+            rating = 0
+
+        if rating < 1 or rating > 5:
+            flash("Pilih rating antara 1 sampai 5 bintang.", "danger")
+            return render_template(
+                "pelanggan/ulasan.html",
+                reservasi=reservasi,
+                rating=rating_raw,
+                komentar=komentar,
+            )
+
+        ulasan = Ulasan(
+            id_reservasi=reservasi.id_reservasi,
+            id_pelanggan=session["user_id"],
+            rating=rating,
+            komentar=komentar or None,
+            status_tampil=True,
+        )
+        db.session.add(ulasan)
+        db.session.commit()
+
+        flash("Terima kasih! Ulasan Anda berhasil disimpan.", "success")
+        return redirect(url_for("pelanggan.riwayat", status="selesai"))
+
+    return render_template(
+        "pelanggan/ulasan.html",
+        reservasi=reservasi,
+        rating="5",
+        komentar="",
+    )

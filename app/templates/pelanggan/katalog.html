@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Katalog Layanan - Reservasi Online Barbershop{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+  <div>
+    <h1 class="h3 mb-1">Katalog Layanan & Barber</h1>
+    <p class="text-muted mb-0">Pilih perawatan terbaik Anda lalu jadwalkan secara online.</p>
+  </div>
+  {% if session.get('user_role') == 'pelanggan' %}
+    <a href="{{ url_for('pelanggan.buat_reservasi') }}" class="btn btn-dark">Buat Reservasi</a>
+  {% elif not session.get('user_id') %}
+    <a href="{{ url_for('auth.login') }}" class="btn btn-dark">Login untuk Reservasi</a>
+  {% endif %}
+</div>
+
+<h2 class="h5 mb-3">Daftar Layanan</h2>
+<div class="row g-3 mb-5">
+  {% for item in layanan_list %}
+    <div class="col-md-6 col-lg-4">
+      <div class="card h-100 shadow-sm border-0">
+        <div class="card-body d-flex flex-column">
+          <div class="d-flex justify-content-between align-items-start mb-2 gap-2">
+            <h3 class="h6 mb-0">{{ item.nama_layanan }}</h3>
+            <span class="badge bg-dark">{{ item.durasi_menit }} mnt</span>
+          </div>
+          <p class="text-muted small flex-grow-1 mb-3">{{ item.deskripsi or '-' }}</p>
+          <div class="d-flex justify-content-between align-items-center">
+            <span class="fw-semibold fs-6">{{ item.harga|rupiah }}</span>
+            {% if session.get('user_role') == 'pelanggan' %}
+              <a
+                href="{{ url_for('pelanggan.buat_reservasi', layanan=item.id_layanan) }}"
+                class="btn btn-outline-dark btn-sm"
+              >
+                Pilih
+              </a>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    </div>
+  {% else %}
+    <div class="col-12">
+      <div class="alert alert-info mb-0">Belum ada layanan aktif saat ini.</div>
+    </div>
+  {% endfor %}
+</div>
+
+<h2 class="h5 mb-3">Tim Barber</h2>
+<div class="row g-3 mb-5">
+  {% for barber in barber_list %}
+    <div class="col-md-4">
+      <div class="card h-100 shadow-sm border-0">
+        <div class="card-body">
+          <h3 class="h6 mb-1">{{ barber.nama }}</h3>
+          <p class="text-muted small mb-2">{{ barber.spesialisasi or 'Barber Umum' }}</p>
+          <span class="badge bg-light text-dark border">{{ barber.jadwal_kerja }}</span>
+        </div>
+      </div>
+    </div>
+  {% else %}
+    <div class="col-12">
+      <div class="alert alert-info mb-0">Belum ada barber aktif saat ini.</div>
+    </div>
+  {% endfor %}
+</div>
+
+{% if ulasan_list %}
+  <h2 class="h5 mb-3">Ulasan Pelanggan</h2>
+  <div class="row g-3">
+    {% for u in ulasan_list %}
+      <div class="col-md-4">
+        <div class="card h-100 border-0 shadow-sm">
+          <div class="card-body">
+            <div class="d-flex justify-content-between mb-1">
+              <strong class="small">{{ u.pelanggan.nama }}</strong>
+              <span class="text-warning small">{{ '★' * u.rating }}{{ '☆' * (5 - u.rating) }}</span>
+            </div>
+            <p class="small text-muted mb-0">{{ u.komentar or 'Pelayanan memuaskan.' }}</p>
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+{% endif %}
+{% endblock %}

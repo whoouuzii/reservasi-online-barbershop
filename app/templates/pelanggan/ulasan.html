@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Beri Ulasan - Reservasi Online Barbershop{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-7 col-lg-6">
+    <div class="card shadow-sm border-0">
+      <div class="card-body p-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h1 class="h4 mb-0">Beri Ulasan</h1>
+          <a href="{{ url_for('pelanggan.riwayat', status='selesai') }}" class="btn btn-outline-secondary btn-sm">Kembali</a>
+        </div>
+
+        <div class="bg-light rounded p-3 mb-4 small">
+          <div><strong>{{ reservasi.kode_booking }}</strong> • Barber: {{ reservasi.barber.nama }}</div>
+          <div class="text-muted">
+            {{ reservasi.tanggal_reservasi.strftime('%d-%m-%Y') }} pukul {{ reservasi.jam_reservasi.strftime('%H:%M') }} WIB
+          </div>
+        </div>
+
+        <form method="POST">
+          <div class="mb-3">
+            <label for="rating" class="form-label fw-semibold">Rating Pelayanan</label>
+            <select class="form-select" id="rating" name="rating" required>
+              <option value="5" {% if rating|string == '5' %}selected{% endif %}>★★★★★ (5 - Sangat Puas)</option>
+              <option value="4" {% if rating|string == '4' %}selected{% endif %}>★★★★☆ (4 - Puas)</option>
+              <option value="3" {% if rating|string == '3' %}selected{% endif %}>★★★☆☆ (3 - Cukup)</option>
+              <option value="2" {% if rating|string == '2' %}selected{% endif %}>★★☆☆☆ (2 - Kurang)</option>
+              <option value="1" {% if rating|string == '1' %}selected{% endif %}>★☆☆☆☆ (1 - Sangat Kurang)</option>
+            </select>
+          </div>
+
+          <div class="mb-4">
+            <label for="komentar" class="form-label fw-semibold">Komentar (opsional)</label>
+            <textarea
+              class="form-control"
+              id="komentar"
+              name="komentar"
+              rows="3"
+              placeholder="Ceritakan pengalaman cukur atau pelayanan barbershop..."
+            >{{ komentar }}</textarea>
+          </div>
+
+          <button type="submit" class="btn btn-dark w-100">Kirim Ulasan</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

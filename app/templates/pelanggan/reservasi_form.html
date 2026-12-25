@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}Buat Reservasi - Reservasi Online Barbershop{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-8">
+    <div class="card shadow-sm border-0">
+      <div class="card-body p-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h1 class="h4 mb-0">Form Reservasi Baru</h1>
+          <a href="{{ url_for('pelanggan.katalog') }}" class="btn btn-outline-secondary btn-sm">Lihat Katalog</a>
+        </div>
+
+        <form method="POST" action="{{ url_for('pelanggan.buat_reservasi') }}">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">1. Pilih Layanan (boleh lebih dari satu)</label>
+            <div class="list-group">
+              {% for item in layanan_list %}
+                <label class="list-group-item d-flex justify-content-between align-items-center gap-2">
+                  <div>
+                    <input
+                      class="form-check-input me-2 layanan-check"
+                      type="checkbox"
+                      name="layanan_ids"
+                      value="{{ item.id_layanan }}"
+                      data-harga="{{ item.harga|int }}"
+                      data-durasi="{{ item.durasi_menit }}"
+                      {% if item.id_layanan in form_data.get('layanan_ids', []) %}checked{% endif %}
+                    >
+                    <strong>{{ item.nama_layanan }}</strong>
+                    <span class="text-muted small">({{ item.durasi_menit }} menit)</span>
+                  </div>
+                  <span class="fw-semibold">{{ item.harga|rupiah }}</span>
+                </label>
+              {% endfor %}
+            </div>
+            <div class="mt-2 small text-muted">
+              Estimasi total: <strong id="estHarga">Rp0</strong> |
+              Estimasi durasi: <strong id="estDurasi">0 menit</strong>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label for="id_barber" class="form-label fw-semibold">2. Pilih Barber</label>
+            <select class="form-select" id="id_barber" name="id_barber" required>
+              <option value="">-- Pilih Barber --</option>
+              {% for barber in barber_list %}
+                <option
+                  value="{{ barber.id_barber }}"
+                  {% if form_data.get('id_barber')|string == barber.id_barber|string %}selected{% endif %}
+                >
+                  {{ barber.nama }} — {{ barber.spesialisasi or 'Umum' }} ({{ barber.jadwal_kerja }})
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="row g-3 mb-3">
+            <div class="col-md-6">
+              <label for="tanggal_reservasi" class="form-label fw-semibold">3. Tanggal</label>
+              <input
+                type="date"
+                class="form-control"
+                id="tanggal_reservasi"
+                name="tanggal_reservasi"
+                min="{{ today_iso }}"
+                value="{{ form_data.get('tanggal_reservasi', today_iso) }}"
+                required
+              >
+            </div>
+            <div class="col-md-6">
+              <label for="jam_reservasi" class="form-label fw-semibold">4. Jam</label>
+              <select class="form-select" id="jam_reservasi" name="jam_reservasi" required>
+                <option value="">-- Pilih Jam --</option>
+                {% for jam in jam_list %}
+                  <option
+                    value="{{ jam }}"
+                    {% if form_data.get('jam_reservasi') == jam %}selected{% endif %}
+                  >
+                    {{ jam }} WIB
+                  </option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+
+          <div class="mb-4">
+            <label for="catatan" class="form-label fw-semibold">Catatan (opsional)</label>
+            <textarea
+              class="form-control"
+              id="catatan"
+              name="catatan"
+              rows="2"
+              placeholder="Contoh: model mid fade, tipis samping."
+            >{{ form_data.get('catatan', '') }}</textarea>
+          </div>
+
+          <button type="submit" class="btn btn-dark w-100">Konfirmasi & Cek Jadwal</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const checks = document.querySelectorAll(".layanan-check");
+  const estHarga = document.getElementById("estHarga");
+  const estDurasi = document.getElementById("estDurasi");
+
+  function updateEstimasi() {
+    let totalHarga = 0;
+    let totalDurasi = 0;
+    checks.forEach((cb) => {
+      if (cb.checked) {
+        totalHarga += Number(cb.dataset.harga || 0);
+        totalDurasi += Number(cb.dataset.durasi || 0);
+      }
+    });
+    estHarga.textContent = "Rp" + totalHarga.toLocaleString("id-ID");
+    estDurasi.textContent = totalDurasi + " menit";
+  }
+
+  checks.forEach((cb) => cb.addEventListener("change", updateEstimasi));
+  updateEstimasi();
+</script>
+{% endblock %}

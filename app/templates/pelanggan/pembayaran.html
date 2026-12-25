@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}Pembayaran - Reservasi Online Barbershop{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-7">
+    <div class="card shadow-sm border-0">
+      <div class="card-body p-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h1 class="h4 mb-0">Pembayaran Reservasi</h1>
+          <a href="{{ url_for('pelanggan.riwayat') }}" class="btn btn-outline-secondary btn-sm">Kembali</a>
+        </div>
+
+        <div class="bg-light rounded p-3 mb-4 small">
+          <div class="d-flex justify-content-between mb-1">
+            <span class="text-muted">Kode Booking</span>
+            <strong>{{ reservasi.kode_booking }}</strong>
+          </div>
+          <div class="d-flex justify-content-between mb-1">
+            <span class="text-muted">Jadwal</span>
+            <span>{{ reservasi.tanggal_reservasi.strftime('%d-%m-%Y') }} pukul {{ reservasi.jam_reservasi.strftime('%H:%M') }} WIB</span>
+          </div>
+          <div class="d-flex justify-content-between mb-2">
+            <span class="text-muted">Barber</span>
+            <span>{{ reservasi.barber.nama }}</span>
+          </div>
+          <ul class="mb-2 ps-3">
+            {% for d in reservasi.details %}
+              <li>{{ d.layanan.nama_layanan }} — {{ d.harga_saat_pesan|rupiah }}</li>
+            {% endfor %}
+          </ul>
+          <div class="d-flex justify-content-between border-top pt-2">
+            <span class="fw-semibold">Subtotal</span>
+            <strong class="fs-6">{{ reservasi.total_harga|rupiah }}</strong>
+          </div>
+        </div>
+
+        {% if reservasi.pembayaran and reservasi.pembayaran.status_pembayaran == 'ditolak' %}
+          <div class="alert alert-warning small">
+            Pembayaran sebelumnya <strong>ditolak</strong> oleh kasir. Silakan perbaiki metode atau unggah ulang bukti pembayaran.
+          </div>
+        {% endif %}
+
+        <form method="POST" enctype="multipart/form-data">
+          <div class="mb-3">
+            <label for="metode_pembayaran" class="form-label fw-semibold">Metode Pembayaran</label>
+            <select class="form-select" id="metode_pembayaran" name="metode_pembayaran" required>
+              <option value="transfer" {% if form_data.get('metode_pembayaran') == 'transfer' %}selected{% endif %}>Transfer Bank</option>
+              <option value="qris" {% if form_data.get('metode_pembayaran') == 'qris' %}selected{% endif %}>QRIS</option>
+              <option value="tunai" {% if form_data.get('metode_pembayaran') == 'tunai' %}selected{% endif %}>Tunai (Bayar di Kasir)</option>
+            </select>
+            <div id="infoMetode" class="form-text"></div>
+          </div>
+
+          <div class="mb-3">
+            <label for="kode_promo" class="form-label fw-semibold">Kode Promo (opsional)</label>
+            <input
+              type="text"
+              class="form-control text-uppercase"
+              id="kode_promo"
+              name="kode_promo"
+              value="{{ form_data.get('kode_promo', '') }}"
+              placeholder="Contoh: BARBER10"
+            >
+            <div class="form-text">
+              Promo tersedia:
+              {% for kode, info in promo_list.items() %}
+                <span class="badge bg-light text-dark border me-1">{{ kode }}</span>{{ info.deskripsi }}{% if not loop.last %} • {% endif %}
+              {% endfor %}
+            </div>
+          </div>
+
+          <div class="mb-4" id="groupBukti">
+            <label for="bukti_bayar" class="form-label fw-semibold">
+              Bukti Pembayaran <span id="labelWajib" class="text-danger">*</span>
+            </label>
+            <input
+              type="file"
+              class="form-control"
+              id="bukti_bayar"
+              name="bukti_bayar"
+              accept=".png,.jpg,.jpeg,.webp"
+            >
+            <div class="form-text">Format PNG, JPG, JPEG, atau WEBP (maks. 2 MB).</div>
+          </div>
+
+          <button type="submit" class="btn btn-dark w-100">Kirim Pembayaran</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const metodeSelect = document.getElementById("metode_pembayaran");
+  const infoMetode = document.getElementById("infoMetode");
+  const buktiInput = document.getElementById("bukti_bayar");
+  const labelWajib = document.getElementById("labelWajib");
+
+  const infoMap = {
+    transfer: "Simulasi Transfer: Bank Demo 0000-0000-0000 a.n. Barbershop. Wajib unggah bukti transfer.",
+    qris: "Simulasi QRIS: Scan QR Barbershop di kasir/demo lokal. Wajib unggah tangkapan layar pembayaran.",
+    tunai: "Pembayaran dilakukan langsung di kasir saat datang. Bukti bayar tidak wajib."
+  };
+
+  function updateMetode() {
+    const val = metodeSelect.value;
+    infoMetode.textContent = infoMap[val] || "";
+    const wajib = val === "transfer" || val === "qris";
+    buktiInput.required = wajib;
+    labelWajib.style.display = wajib ? "inline" : "none";
+  }
+
+  metodeSelect.addEventListener("change", updateMetode);
+  updateMetode();
+</script>
+{% endblock %}

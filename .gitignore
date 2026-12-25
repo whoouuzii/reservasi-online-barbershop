@@ -226,3 +226,4 @@ __marimo__/
 .env
 __pycache__/
 *.db
+app/static/uploads/bukti_pembayaran/*
