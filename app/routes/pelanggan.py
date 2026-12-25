@@ -242,6 +242,7 @@ def riwayat():
         pay_badges=STATUS_PEMBAYARAN_BADGE,
     )
 
+
 @pelanggan_bp.route("/reservasi/<int:id_reservasi>/pembayaran", methods=["GET", "POST"])
 @roles_required("pelanggan")
 def pembayaran(id_reservasi):
@@ -254,12 +255,21 @@ def pembayaran(id_reservasi):
         return redirect(url_for("pelanggan.riwayat"))
 
     if reservasi.pembayaran and reservasi.pembayaran.status_pembayaran != "ditolak":
+        if (
+            reservasi.pembayaran.status_pembayaran == "menunggu_verifikasi"
+            and reservasi.pembayaran.metode_pembayaran in ("qris", "transfer")
+            and not reservasi.pembayaran.bukti_bayar
+        ):
+            return redirect(
+                url_for("pelanggan.gateway_simulasi", id_reservasi=reservasi.id_reservasi)
+            )
         flash("Pembayaran untuk reservasi ini sudah tercatat.", "info")
         return redirect(url_for("pelanggan.riwayat"))
 
     if request.method == "POST":
         metode = request.form.get("metode_pembayaran", "").strip().lower()
         kode_promo = request.form.get("kode_promo", "").strip().upper()
+        aksi = request.form.get("aksi", "manual").strip().lower()
         file_bukti = request.files.get("bukti_bayar")
 
         form_data = {"metode_pembayaran": metode, "kode_promo": kode_promo}
@@ -284,9 +294,55 @@ def pembayaran(id_reservasi):
                 form_data=form_data,
             )
 
+        jumlah_bayar = max(Decimal("0.00"), reservasi.total_harga - diskon)
+
+        # Mode Simulasi Payment Gateway (tanpa upload bukti manual)
+        if aksi == "gateway":
+            if metode not in ("qris", "transfer"):
+                flash("Payment gateway hanya tersedia untuk QRIS atau Transfer.", "warning")
+                return render_template(
+                    "pelanggan/pembayaran.html",
+                    reservasi=reservasi,
+                    promo_list=PROMO_CODES,
+                    form_data=form_data,
+                )
+
+            if reservasi.pembayaran:
+                bukti_lama = reservasi.pembayaran.bukti_bayar
+                if bukti_lama and not bukti_lama.startswith("SIM-PG-"):
+                    upload_dir = Path(current_app.config["UPLOAD_FOLDER"])
+                    (upload_dir / Path(bukti_lama).name).unlink(missing_ok=True)
+
+                pay = reservasi.pembayaran
+                pay.metode_pembayaran = metode
+                pay.kode_promo = kode_valid
+                pay.nominal_diskon = diskon
+                pay.jumlah_bayar = jumlah_bayar
+                pay.bukti_bayar = None
+                pay.status_pembayaran = "menunggu_verifikasi"
+                pay.diverifikasi_oleh = None
+                pay.tanggal_bayar = utc_now()
+            else:
+                pay = Pembayaran(
+                    id_reservasi=reservasi.id_reservasi,
+                    metode_pembayaran=metode,
+                    kode_promo=kode_valid,
+                    nominal_diskon=diskon,
+                    jumlah_bayar=jumlah_bayar,
+                    bukti_bayar=None,
+                    status_pembayaran="menunggu_verifikasi",
+                )
+                db.session.add(pay)
+
+            db.session.commit()
+            return redirect(
+                url_for("pelanggan.gateway_simulasi", id_reservasi=reservasi.id_reservasi)
+            )
+
+        # Mode Manual (upload bukti untuk verifikasi Kasir / bayar tunai)
         has_file = bool(file_bukti and file_bukti.filename)
         if metode in ("transfer", "qris") and not has_file:
-            flash("Unggah bukti pembayaran untuk metode Transfer atau QRIS.", "danger")
+            flash("Unggah bukti pembayaran untuk metode manual, atau pilih tombol Gateway.", "danger")
             return render_template(
                 "pelanggan/pembayaran.html",
                 reservasi=reservasi,
@@ -312,11 +368,9 @@ def pembayaran(id_reservasi):
             upload_dir.mkdir(parents=True, exist_ok=True)
             file_bukti.save(upload_dir / filename_baru)
 
-        jumlah_bayar = max(Decimal("0.00"), reservasi.total_harga - diskon)
-
         if reservasi.pembayaran:
             bukti_lama = reservasi.pembayaran.bukti_bayar
-            if bukti_lama and filename_baru:
+            if bukti_lama and not bukti_lama.startswith("SIM-PG-") and filename_baru:
                 upload_dir = Path(current_app.config["UPLOAD_FOLDER"])
                 (upload_dir / Path(bukti_lama).name).unlink(missing_ok=True)
 
@@ -342,12 +396,15 @@ def pembayaran(id_reservasi):
             db.session.add(pay)
 
         db.session.commit()
-        flash("Pembayaran dikirim dan sedang menunggu verifikasi kasir.", "success")
+        if metode == "tunai":
+            flash("Pilihan bayar tunai dicatat. Silakan bayar langsung di kasir.", "success")
+        else:
+            flash("Pembayaran dikirim dan sedang menunggu verifikasi kasir.", "success")
         return redirect(url_for("pelanggan.riwayat"))
 
     form_data = {
         "metode_pembayaran": (
-            reservasi.pembayaran.metode_pembayaran if reservasi.pembayaran else "transfer"
+            reservasi.pembayaran.metode_pembayaran if reservasi.pembayaran else "qris"
         ),
         "kode_promo": (
             reservasi.pembayaran.kode_promo or "" if reservasi.pembayaran else ""
@@ -358,6 +415,72 @@ def pembayaran(id_reservasi):
         reservasi=reservasi,
         promo_list=PROMO_CODES,
         form_data=form_data,
+    )
+
+
+@pelanggan_bp.route("/reservasi/<int:id_reservasi>/gateway", methods=["GET", "POST"])
+@roles_required("pelanggan")
+def gateway_simulasi(id_reservasi):
+    reservasi = Reservasi.query.filter_by(
+        id_reservasi=id_reservasi, id_pelanggan=session["user_id"]
+    ).first_or_404()
+
+    pay = reservasi.pembayaran
+    if (
+        reservasi.status_reservasi == "dibatalkan"
+        or not pay
+        or pay.status_pembayaran != "menunggu_verifikasi"
+        or pay.metode_pembayaran not in ("qris", "transfer")
+        or pay.bukti_bayar
+    ):
+        flash("Sesi payment gateway tidak aktif untuk reservasi ini.", "warning")
+        return redirect(url_for("pelanggan.riwayat"))
+
+    if request.method == "POST":
+        hasil = request.form.get("hasil", "").strip().lower()
+
+        if hasil == "sukses":
+            pay.status_pembayaran = "lunas"
+            pay.bukti_bayar = f"SIM-PG-{reservasi.kode_booking}-{secrets.token_hex(2).upper()}"
+            pay.tanggal_bayar = utc_now()
+            if reservasi.status_reservasi == "menunggu":
+                reservasi.status_reservasi = "terkonfirmasi"
+            db.session.commit()
+            flash(
+                "Simulasi pembayaran berhasil! Status menjadi Lunas dan reservasi Terkonfirmasi.",
+                "success",
+            )
+            return redirect(url_for("pelanggan.riwayat", status="terkonfirmasi"))
+
+        if hasil == "gagal":
+            pay.status_pembayaran = "ditolak"
+            pay.bukti_bayar = None
+            db.session.commit()
+            flash(
+                "Simulasi pembayaran gagal/ditolak. Anda dapat mencoba bayar ulang.",
+                "danger",
+            )
+            return redirect(url_for("pelanggan.riwayat"))
+
+        if hasil == "batal":
+            db.session.delete(pay)
+            db.session.commit()
+            flash("Sesi gateway dibatalkan. Silakan pilih metode pembayaran lain.", "info")
+            return redirect(
+                url_for("pelanggan.pembayaran", id_reservasi=reservasi.id_reservasi)
+            )
+
+        flash("Aksi simulasi tidak valid.", "danger")
+        return redirect(
+            url_for("pelanggan.gateway_simulasi", id_reservasi=reservasi.id_reservasi)
+        )
+
+    va_number = f"8808{reservasi.id_reservasi:04d}{reservasi.id_pelanggan:04d}90"
+    return render_template(
+        "pelanggan/gateway_simulasi.html",
+        reservasi=reservasi,
+        pembayaran=pay,
+        va_number=va_number,
     )
 
 

@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block title %}Simulasi Payment Gateway - Reservasi Online Barbershop{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-6 col-lg-5">
+    <div class="card shadow border-0 overflow-hidden">
+      <div class="bg-dark text-white px-4 py-3 d-flex justify-content-between align-items-center">
+        <div>
+          <div class="fw-semibold">Barbershop Demo Pay</div>
+          <div class="small text-secondary">Kode: {{ reservasi.kode_booking }}</div>
+        </div>
+        <span class="badge bg-warning text-dark">SANDBOX</span>
+      </div>
+
+      <div class="card-body p-4">
+        <div class="bg-light rounded p-3 mb-4">
+          <div class="d-flex justify-content-between small mb-1">
+            <span class="text-muted">Metode</span>
+            <strong class="text-uppercase">{{ pembayaran.metode_pembayaran }}</strong>
+          </div>
+          <div class="d-flex justify-content-between small mb-1">
+            <span class="text-muted">Subtotal</span>
+            <span>{{ reservasi.total_harga|rupiah }}</span>
+          </div>
+          {% if pembayaran.nominal_diskon and pembayaran.nominal_diskon > 0 %}
+            <div class="d-flex justify-content-between small text-success mb-1">
+              <span>Diskon ({{ pembayaran.kode_promo }})</span>
+              <span>-{{ pembayaran.nominal_diskon|rupiah }}</span>
+            </div>
+          {% endif %}
+          <div class="d-flex justify-content-between border-top pt-2 mt-2 align-items-center">
+            <span class="fw-semibold small">Total Tagihan</span>
+            <strong class="fs-4 text-dark">{{ pembayaran.jumlah_bayar|rupiah }}</strong>
+          </div>
+        </div>
+
+        {% if pembayaran.metode_pembayaran == 'qris' %}
+          <div class="border rounded p-3 mb-4 text-center bg-white">
+            <span class="badge bg-danger mb-2">QRIS</span>
+            <div>
+              <svg
+                id="gatewayQrSvg"
+                viewBox="-1 -1 27 27"
+                width="200"
+                height="200"
+                shape-rendering="crispEdges"
+                class="border rounded p-1 bg-white"
+                role="img"
+                aria-label="QRIS Simulasi Gateway"
+              ></svg>
+            </div>
+            <div class="small text-muted mt-2">
+              NMID: ID102026000000001<br>
+              <em>QR simulasi — tidak memotong saldo nyata.</em>
+            </div>
+          </div>
+        {% else %}
+          <div class="border rounded p-3 mb-4 bg-white">
+            <div class="small text-muted mb-1">Nomor Virtual Account (Bank Demo)</div>
+            <div class="d-flex justify-content-between align-items-center gap-2">
+              <code class="fs-5 fw-bold text-dark" id="vaText">{{ va_number }}</code>
+              <button type="button" class="btn btn-outline-dark btn-sm" id="btnCopyVa">Salin</button>
+            </div>
+            <div class="small text-muted mt-2">
+              <em>Virtual Account simulasi untuk pengujian lokal.</em>
+            </div>
+          </div>
+        {% endif %}
+
+        <form method="POST" class="d-grid gap-2">
+          <button type="submit" name="hasil" value="sukses" class="btn btn-success">
+            Simulasi Bayar Berhasil
+          </button>
+          <button type="submit" name="hasil" value="gagal" class="btn btn-outline-danger">
+            Simulasi Gagal / Ditolak
+          </button>
+          <button type="submit" name="hasil" value="batal" class="btn btn-link text-muted btn-sm">
+            Batal & Ganti Metode Pembayaran
+          </button>
+        </form>
+      </div>
+
+      <div class="card-footer bg-white text-center small text-muted py-2">
+        Mode simulasi lokal — tidak ada transaksi uang sungguhan.
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const qrEl = document.getElementById("gatewayQrSvg");
+  if (qrEl) {
+    const size = 25;
+    const grid = Array.from({ length: size }, () => Array(size).fill(null));
+    const setFinder = (r0, c0) => {
+      for (let r = -1; r <= 7; r++) {
+        for (let c = -1; c <= 7; c++) {
+          const rr = r0 + r, cc = c0 + c;
+          if (rr < 0 || cc < 0 || rr >= size || cc >= size) continue;
+          const inOuter = r >= 0 && r <= 6 && c >= 0 && c <= 6;
+          const onBorder = r === 0 || r === 6 || c === 0 || c === 6;
+          const inCenter = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+          grid[rr][cc] = inOuter && (onBorder || inCenter) ? 1 : 0;
+        }
+      }
+    };
+    const setAlign = (r0, c0) => {
+      for (let r = 0; r < 5; r++) {
+        for (let c = 0; c < 5; c++) {
+          const onBorder = r === 0 || r === 4 || c === 0 || c === 4;
+          grid[r0 + r][c0 + c] = onBorder || (r === 2 && c === 2) ? 1 : 0;
+        }
+      }
+    };
+    setFinder(0, 0);
+    setFinder(0, size - 7);
+    setFinder(size - 7, 0);
+    setAlign(size - 9, size - 9);
+    for (let i = 8; i < size - 8; i++) {
+      if (grid[6][i] === null) grid[6][i] = i % 2 === 0 ? 1 : 0;
+      if (grid[i][6] === null) grid[i][6] = i % 2 === 0 ? 1 : 0;
+    }
+    const seedText = "{{ reservasi.kode_booking }}";
+    let seed = 0;
+    for (let i = 0; i < seedText.length; i++) {
+      seed = (Math.imul(seed, 31) + seedText.charCodeAt(i)) >>> 0;
+    }
+    const nextBit = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return (seed >>> 24) & 1;
+    };
+    let rects = '<rect width="25" height="25" fill="#ffffff"/>';
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        if ((grid[r][c] === null ? nextBit() : grid[r][c]) === 1) {
+          rects += `<rect x="${c}" y="${r}" width="1" height="1" fill="#111111"/>`;
+        }
+      }
+    }
+    qrEl.innerHTML = rects;
+  }
+
+  const btnCopy = document.getElementById("btnCopyVa");
+  if (btnCopy) {
+    btnCopy.addEventListener("click", async () => {
+      const text = document.getElementById("vaText").textContent.trim();
+      try {
+        await navigator.clipboard.writeText(text);
+        btnCopy.textContent = "Disalin";
+      } catch {
+        btnCopy.textContent = "Gagal";
+      }
+      setTimeout(() => (btnCopy.textContent = "Salin"), 1500);
+    });
+  }
+</script>
+{% endblock %}

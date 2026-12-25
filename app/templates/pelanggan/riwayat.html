@@ -77,12 +77,23 @@
                 • Dibayar: <strong>{{ r.pembayaran.jumlah_bayar|rupiah }}</strong>
               </div>
               {% if r.pembayaran.bukti_bayar %}
+                {% if r.pembayaran.bukti_bayar.startswith('SIM-PG-') %}
+                  <span class="text-muted">Ref Gateway: <code>{{ r.pembayaran.bukti_bayar }}</code></span>
+                {% else %}
+                  <a
+                    href="{{ url_for('static', filename='uploads/bukti_pembayaran/' ~ r.pembayaran.bukti_bayar) }}"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    Lihat Bukti
+                  </a>
+                {% endif %}
+              {% elif r.pembayaran.status_pembayaran == 'menunggu_verifikasi' and r.pembayaran.metode_pembayaran in ('qris', 'transfer') %}
                 <a
-                  href="{{ url_for('static', filename='uploads/bukti_pembayaran/' ~ r.pembayaran.bukti_bayar) }}"
-                  target="_blank"
-                  rel="noopener"
+                  href="{{ url_for('pelanggan.gateway_simulasi', id_reservasi=r.id_reservasi) }}"
+                  class="btn btn-outline-primary btn-sm py-0 px-2"
                 >
-                  Lihat Bukti
+                  Lanjutkan Gateway
                 </a>
               {% endif %}
             </div>
