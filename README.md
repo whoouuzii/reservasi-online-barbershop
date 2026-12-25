@@ -67,7 +67,7 @@ reservasi-online-barbershop/
 │   │   │   ├── service-wash.jpg
 │   │   │   └── studio-barbershop.jpg
 │   │   ├── js/
-│   │   └── uploads/              # diabaikan oleh Git (bukti bayar, presensi, dll)
+│   │   └── uploads/              
 │   ├── templates/
 │   │   ├── base.html
 │   │   ├── index.html
