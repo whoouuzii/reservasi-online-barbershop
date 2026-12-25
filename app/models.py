@@ -129,4 +129,112 @@ class Reservasi(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utc_now, nullable=False)
 
     pelanggan = db.relationship("Pelanggan", back_populates="reservasi")
-    barber = db
+    barber = db.relationship("Barber", back_populates="reservasi")
+    details = db.relationship(
+        "DetailReservasi",
+        back_populates="reservasi",
+        cascade="all, delete-orphan",
+    )
+    pembayaran = db.relationship(
+        "Pembayaran",
+        back_populates="reservasi",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    ulasan = db.relationship(
+        "Ulasan",
+        back_populates="reservasi",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+
+    def __repr__(self):
+        return f"<Reservasi {self.kode_booking} - {self.status_reservasi}>"
+
+
+class DetailReservasi(db.Model):
+    """Tabel perantara many-to-many antara Reservasi dan Layanan."""
+
+    __tablename__ = "detail_reservasi"
+    __table_args__ = (
+        db.UniqueConstraint("id_reservasi", "id_layanan", name="uq_reservasi_layanan"),
+    )
+
+    id_detail = db.Column(db.Integer, primary_key=True)
+    id_reservasi = db.Column(
+        db.Integer, db.ForeignKey("reservasi.id_reservasi"), nullable=False
+    )
+    id_layanan = db.Column(
+        db.Integer, db.ForeignKey("layanan.id_layanan"), nullable=False
+    )
+    harga_saat_pesan = db.Column(db.Numeric(10, 2), nullable=False)
+
+    reservasi = db.relationship("Reservasi", back_populates="details")
+    layanan = db.relationship("Layanan", back_populates="detail_reservasi")
+
+
+class Pembayaran(db.Model):
+    __tablename__ = "pembayaran"
+
+    id_pembayaran = db.Column(db.Integer, primary_key=True)
+    id_reservasi = db.Column(
+        db.Integer,
+        db.ForeignKey("reservasi.id_reservasi"),
+        unique=True,
+        nullable=False,
+    )
+    metode_pembayaran = db.Column(
+        db.Enum("transfer", "qris", "tunai", name="metode_pembayaran_enum"),
+        nullable=False,
+    )
+    kode_promo = db.Column(db.String(30), nullable=True)
+    nominal_diskon = db.Column(
+        db.Numeric(10, 2), nullable=False, default=Decimal("0.00")
+    )
+    jumlah_bayar = db.Column(db.Numeric(10, 2), nullable=False)
+    bukti_bayar = db.Column(db.String(255), nullable=True)
+    status_pembayaran = db.Column(
+        db.Enum(
+            "menunggu_verifikasi",
+            "lunas",
+            "ditolak",
+            "refund",
+            name="status_pembayaran_enum",
+        ),
+        nullable=False,
+        default="menunggu_verifikasi",
+    )
+    diverifikasi_oleh = db.Column(
+        db.Integer, db.ForeignKey("admin.id_admin"), nullable=True
+    )
+    tanggal_bayar = db.Column(
+        db.DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+    reservasi = db.relationship("Reservasi", back_populates="pembayaran")
+    verifikator = db.relationship("Admin", back_populates="pembayaran_diverifikasi")
+
+
+class Ulasan(db.Model):
+    __tablename__ = "ulasan"
+    __table_args__ = (
+        db.CheckConstraint("rating >= 1 AND rating <= 5", name="ck_ulasan_rating"),
+    )
+
+    id_ulasan = db.Column(db.Integer, primary_key=True)
+    id_reservasi = db.Column(
+        db.Integer,
+        db.ForeignKey("reservasi.id_reservasi"),
+        unique=True,
+        nullable=False,
+    )
+    id_pelanggan = db.Column(
+        db.Integer, db.ForeignKey("pelanggan.id_pelanggan"), nullable=False
+    )
+    rating = db.Column(db.Integer, nullable=False)
+    komentar = db.Column(db.Text, nullable=True)
+    status_tampil = db.Column(db.Boolean, default=True, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utc_now, nullable=False)
+
+    reservasi = db.relationship("Reservasi", back_populates="ulasan")
+    pelanggan = db.relationship("Pelanggan", back_populates="ulasan")
